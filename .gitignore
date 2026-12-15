@@ -1,0 +1,5 @@
+.env
+venv/
+data/embeddings_e5small.npy
+__pycache__/
+*.pyc
