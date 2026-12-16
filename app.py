@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 
 import numpy as np
@@ -100,8 +101,12 @@ chunks, emb, model, client = muat_sumber()
 def cari(tanya, top_k):
     q = model.encode([f"query: {tanya}"], normalize_embeddings=True)[0]
     skor = emb @ q
-    urut = np.argsort(-skor)[:top_k]
-    return [(chunks[i], float(skor[i])) for i in urut]
+    # pasal yang disebut di pertanyaan diambil langsung berdasarkan nomornya
+    disebut = {f"Pasal {n}" for n in re.findall(r"pasal\s*(\d+)", tanya.lower())}
+    langsung = [i for i, c in enumerate(chunks) if c["pasal"] in disebut]
+    sisa = max(top_k - len(langsung), 0)
+    lain = [i for i in np.argsort(-skor) if i not in langsung][:sisa]
+    return [(chunks[i], float(skor[i])) for i in langsung + lain]
 
 
 def panggil_llm(isi):
@@ -123,7 +128,7 @@ def transkrip(audio):
 
 def jawab(tanya, top_k, ambang):
     hasil = cari(tanya, top_k)
-    if hasil[0][1] < ambang:
+    if not re.search(r"pasal\s*\d+", tanya.lower()) and hasil[0][1] < ambang:
         return TIDAK_ADA, hasil
     konteks = "\n\n".join(
         f"[{c['pasal']}, halaman {c['hal_mulai']}-{c['hal_akhir']}]\n{c['teks']}"
