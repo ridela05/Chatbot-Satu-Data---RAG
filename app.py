@@ -6,6 +6,7 @@ import numpy as np
 import streamlit as st
 from dotenv import load_dotenv
 from google import genai
+from google.genai import types
 from sentence_transformers import SentenceTransformer
 
 import ui
@@ -13,6 +14,38 @@ import ui
 # set_page_config harus jadi perintah Streamlit pertama
 st.set_page_config(page_title="Chatbot Satu Data Aceh", page_icon="assets/favicon.png")
 ui.terapkan_tema()
+
+# Gelembung chat: pengguna di kanan, AI di kiri
+st.markdown("""
+<style>
+div[data-testid="stChatMessage"] {
+    width: fit-content !important;
+    max-width: 85% !important;
+    margin-left: 0 !important;
+    margin-right: auto !important;
+    border: 1px solid rgba(128,128,128,.25);
+    border-radius: 16px 16px 16px 4px;
+    padding: .75rem 1rem;
+}
+div[data-testid="stChatMessage"]:has(.penanda-user) {
+    flex-direction: row-reverse;
+    margin-left: auto !important;
+    margin-right: 0 !important;
+    background: #dcebfa !important;
+    border-radius: 16px 16px 4px 16px;
+}
+div[data-testid="stChatMessage"]:has(.penanda-user) p {
+    color: #10243e !important;
+}
+/* jawaban AI dibuat lebar penuh 85% supaya sumber dan tombol muat */
+div[data-testid="stChatMessage"]:not(:has(.penanda-user)) {
+    width: 85% !important;
+}
+div[data-testid="stElementContainer"]:has(.penanda-user) {
+    display: none;
+}
+</style>
+""", unsafe_allow_html=True)
 
 load_dotenv()
 
@@ -29,6 +62,7 @@ ATURAN:
 3. Sebutkan pasal yang menjadi dasar jawaban, misalnya "(Pasal 14)".
 4. Teks berasal dari hasil OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
 5. Jawab dalam bahasa Indonesia yang jelas dan ringkas.
+6. Kalau jawabannya berupa daftar, tulis sebagai poin-poin, satu poin per baris.
 
 KONTEKS:
 {konteks}
@@ -36,6 +70,11 @@ KONTEKS:
 PERTANYAAN: {tanya}
 
 JAWABAN:"""
+
+PROMPT_TRANSKRIP = """Tulis ulang ucapan dalam rekaman ini sebagai teks bahasa Indonesia.
+Istilah yang mungkin muncul: Satu Data, Walidata, Produsen Data, Pembina Data, Pergub, SKPA, metadata.
+Balas HANYA dengan teks ucapannya, jangan menjawab pertanyaannya.
+Kalau tidak ada ucapan yang jelas, balas persis: KOSONG"""
 
 TIDAK_ADA = "Informasi tersebut tidak ditemukan di dokumen."
 
@@ -50,7 +89,6 @@ def muat_sumber():
     return chunks, emb, model, client
 
 
-# Pesan yang jelas kalau API key belum diatur
 if not os.environ.get("GEMINI_API_KEY"):
     st.error("GEMINI_API_KEY belum diatur. Buat file .env di folder proyek berisi "
              "GEMINI_API_KEY=isi_kunci_kamu, lalu jalankan ulang aplikasi.")
@@ -66,10 +104,10 @@ def cari(tanya, top_k):
     return [(chunks[i], float(skor[i])) for i in urut]
 
 
-def panggil_llm(prompt):
+def panggil_llm(isi):
     for percobaan in range(3):
         try:
-            return client.models.generate_content(model=LLM_MODEL, contents=prompt).text
+            return client.models.generate_content(model=LLM_MODEL, contents=isi).text
         except Exception as e:
             if "429" in str(e) and percobaan < 2:
                 time.sleep(20)
@@ -77,10 +115,15 @@ def panggil_llm(prompt):
                 raise
 
 
+def transkrip(audio):
+    bagian = types.Part.from_bytes(data=audio.getvalue(), mime_type="audio/wav")
+    teks = (panggil_llm([PROMPT_TRANSKRIP, bagian]) or "").strip()
+    return "" if teks == "KOSONG" else teks
+
+
 def jawab(tanya, top_k, ambang):
     hasil = cari(tanya, top_k)
-    skor_tertinggi = hasil[0][1]
-    if skor_tertinggi < ambang:
+    if hasil[0][1] < ambang:
         return TIDAK_ADA, hasil
     konteks = "\n\n".join(
         f"[{c['pasal']}, halaman {c['hal_mulai']}-{c['hal_akhir']}]\n{c['teks']}"
@@ -88,6 +131,39 @@ def jawab(tanya, top_k, ambang):
     )
     prompt = PROMPT.format(dokumen=hasil[0][0]["dokumen"], konteks=konteks, tanya=tanya)
     return panggil_llm(prompt), hasil
+
+
+def tombol_suara(teks):
+    """Tombol Dengarkan dan Berhenti, memakai suara bawaan browser (gratis)."""
+    bersih = teks.replace("*", "").replace("#", "").replace("`", "")
+    data = json.dumps(bersih).replace("<", "\\u003c")
+    st.iframe("""
+<style>
+body { margin:0; font-family:sans-serif; font-size:13px; color:#666; }
+button { padding:6px 12px; margin-right:6px; border:1px solid #999;
+         border-radius:14px; background:#fff; color:#222; cursor:pointer; }
+</style>
+<button id="putar">🔊 Dengarkan</button><button id="stop">⏹ Berhenti</button>
+<span id="info"></span>
+<script>
+const teks = __TEKS__;
+const tts = window.speechSynthesis;
+tts.getVoices();
+document.getElementById("putar").onclick = () => {
+  tts.cancel();
+  const suara = tts.getVoices().find(v => v.lang.toLowerCase().startsWith("id"));
+  if (!suara) document.getElementById("info").textContent = "Suara Indonesia tidak ditemukan";
+  // dibaca per kalimat supaya jawaban panjang tidak terputus
+  teks.split(/(?<=[.;:?!])\\s+|\\n+/).filter(k => k.trim()).forEach(k => {
+    const u = new SpeechSynthesisUtterance(k);
+    u.lang = "id-ID";
+    if (suara) u.voice = suara;
+    tts.speak(u);
+  });
+};
+document.getElementById("stop").onclick = () => tts.cancel();
+</script>
+""".replace("__TEKS__", data), height=45)
 
 
 # ---------- Tampilan ----------
@@ -115,28 +191,47 @@ def tampilkan_sumber(hasil):
             st.caption(c["teks"][:400] + ("..." if len(c["teks"]) > 400 else ""))
 
 
-def avatar_untuk(peran):
-    return ui.AVATAR_USER if peran == "user" else ui.AVATAR_BOT
+def pesan_user(teks):
+    with st.chat_message("user", avatar=ui.AVATAR_USER):
+        st.markdown('<span class="penanda-user"></span>', unsafe_allow_html=True)
+        st.markdown(teks)
+
+
+def pesan_bot(isi, hasil):
+    st.markdown(isi)
+    if hasil:  # pesan error tidak punya hasil
+        tombol_suara(isi)
+        if TIDAK_ADA not in isi:
+            tampilkan_sumber(hasil)
 
 
 for pesan in st.session_state.riwayat:
-    with st.chat_message(pesan["peran"], avatar=avatar_untuk(pesan["peran"])):
-        st.markdown(pesan["isi"])
-        if pesan.get("hasil") and TIDAK_ADA not in pesan["isi"]:
-            tampilkan_sumber(pesan["hasil"])
+    if pesan["peran"] == "user":
+        pesan_user(pesan["isi"])
+    else:
+        with st.chat_message("assistant", avatar=ui.AVATAR_BOT):
+            pesan_bot(pesan["isi"], pesan.get("hasil"))
 
-tanya = st.chat_input("Tulis pertanyaan tentang Pergub Satu Data Aceh...")
-if tanya:
-    st.session_state.riwayat.append({"peran": "user", "isi": tanya})
-    with st.chat_message("user", avatar=ui.AVATAR_USER):
-        st.markdown(tanya)
-    with st.chat_message("assistant", avatar=ui.AVATAR_BOT):
-        with st.spinner("Mencari dan menyusun jawaban..."):
+masukan = st.chat_input("Ketik atau rekam pertanyaanmu...", accept_audio=True)
+if masukan:
+    tanya = (masukan.text or "").strip()
+    if not tanya and masukan.audio:
+        with st.spinner("Mengubah suara jadi teks..."):
             try:
-                jawaban, hasil = jawab(tanya, top_k, ambang)
+                tanya = transkrip(masukan.audio)
+                if not tanya:
+                    st.warning("Suaranya tidak terdengar jelas. Coba rekam lagi.")
             except Exception as e:
-                jawaban, hasil = f"Terjadi kesalahan: {e}", None
-        st.markdown(jawaban)
-        if hasil and TIDAK_ADA not in jawaban:
-            tampilkan_sumber(hasil)
-    st.session_state.riwayat.append({"peran": "assistant", "isi": jawaban, "hasil": hasil})
+                st.error(f"Gagal memproses rekaman: {e}")
+
+    if tanya:
+        st.session_state.riwayat.append({"peran": "user", "isi": tanya})
+        pesan_user(tanya)
+        with st.chat_message("assistant", avatar=ui.AVATAR_BOT):
+            with st.spinner("Mencari dan menyusun jawaban..."):
+                try:
+                    jawaban, hasil = jawab(tanya, top_k, ambang)
+                except Exception as e:
+                    jawaban, hasil = f"Terjadi kesalahan: {e}", None
+            pesan_bot(jawaban, hasil)
+        st.session_state.riwayat.append({"peran": "assistant", "isi": jawaban, "hasil": hasil})
