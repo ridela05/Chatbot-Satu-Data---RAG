@@ -9,6 +9,7 @@ from google import genai
 from google.genai import types
 from sentence_transformers import SentenceTransformer
 
+import riwayat
 import ui
 
 # set_page_config harus jadi perintah Streamlit pertama
@@ -191,12 +192,15 @@ def proses(item):
     st.session_state.riwayat.append(
         {"peran": "assistant", "isi": jawaban, "hasil": hasil, "bisa_suara": bisa_suara}
     )
+    riwayat.simpan(st.session_state.riwayat)
+    st.rerun()  # supaya daftar Riwayat langsung terbarui
 
 
 # ---------- Bilah atas ----------
 with st.container(key="topbar", horizontal=True, horizontal_alignment="distribute"):
     st.markdown(ui.merek_html(), unsafe_allow_html=True)
     with st.container(horizontal=True, horizontal_alignment="right", width="content"):
+        riwayat.tombol_riwayat()
         with st.popover("Pengaturan", icon=":material/tune:"):
             st.slider("Ambang kemiripan penolakan", 0.50, 0.90, 0.72, 0.01, key="ambang")
             st.slider("Jumlah potongan yang dibaca", 2, 6, 5, key="top_k")
@@ -205,6 +209,7 @@ with st.container(key="topbar", horizontal=True, horizontal_alignment="distribut
         if st.button("Percakapan baru", type="primary", icon=":material/add:"):
             st.session_state.riwayat = []
             st.session_state.antri = None
+            riwayat.obrolan_baru()
             st.rerun()
 
 # ---------- Halaman awal ----------

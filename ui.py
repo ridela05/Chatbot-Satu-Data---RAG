@@ -140,6 +140,23 @@ html, body, .stApp, .stApp p, .stApp label, .stApp input, .stApp textarea, .stAp
 /* input yang menempel di bawah saat percakapan berjalan */
 [data-testid="stBottom"], [data-testid="stBottom"] > div { background: transparent; }
 [data-testid="stBottom"] [data-testid="stChatInput"] { max-width: 860px; margin: 0 auto; }
+
+/* panel Riwayat dan Pengaturan: ramping */
+[data-testid="stPopoverBody"] { width: 330px !important; min-width: 0 !important; max-width: 92vw !important; }
+[data-testid="stPopoverBody"]:has([data-testid="stSlider"]) { width: 280px !important; }
+[class*="st-key-more_"] button {
+    background: transparent; border: none; box-shadow: none;
+    padding: 4px; min-height: 0; color: #4A6590;
+}
+[class*="st-key-more_"] button:hover { background: rgba(0,0,0,.07); }
+[class*="st-key-buka_"] button { justify-content: flex-start; }
+[class*="st-key-buka_"] button > div { justify-content: flex-start; min-width: 0; }
+[class*="st-key-buka_"] p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+[class*="st-key-baris_"] { border-radius: 10px; padding: 2px 6px; }
+[class*="st-key-baris_"]:hover { background: #DCE8FA; }
+.st-key-menu_obrolan { background: #fff; border-radius: 12px; width: 190px; margin-left: auto; }
+.st-key-menu_obrolan .stButton button { justify-content: flex-start; }
+.st-key-aksi_hapus button { color: #C0392B; }
 </style>
 """
 
