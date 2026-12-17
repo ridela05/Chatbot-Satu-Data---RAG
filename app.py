@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import time
 
 import numpy as np
@@ -33,6 +34,27 @@ ATURAN:
 4. Teks berasal dari hasil OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
 5. Jawab dalam bahasa Indonesia yang jelas dan ringkas.
 6. Kalau jawabannya berupa beberapa butir (misalnya daftar tugas), tulis sebagai daftar poin: satu butir per baris, diawali tanda "-".
+
+KONTEKS:
+{konteks}
+
+PERTANYAAN: {tanya}
+
+JAWABAN:"""
+
+PROMPT_PASAL = """Kamu adalah asisten yang menjelaskan isi {dokumen}.
+
+Pengguna menanyakan isi pasal tertentu. KONTEKS di bawah adalah seluruh potongan pasal itu, berurutan.
+
+ATURAN:
+1. Jawab HANYA berdasarkan KONTEKS. Jangan memakai pengetahuan lain.
+2. Kalau pertanyaan menyebut ayat, huruf, atau butir tertentu, jawab hanya bagian itu.
+3. Selain itu, buka dengan satu kalimat tentang inti pasal, lalu tulis SEMUA ayat/butir sesuai urutan nomor aslinya, tanpa ada yang dilewati atau digabung.
+4. Kalau butirnya definisi, tulis "1. Istilah: penjelasan satu kalimat". Kalau bukan definisi, tulis ringkasan satu kalimat per butir, dan pertahankan angka, nama lembaga, dan batas waktu persis seperti di teks.
+5. Kalau ada lebih dari satu pasal, pisahkan dengan judul "Pasal N" masing-masing.
+6. Teks berasal dari OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
+7. Jangan menulis "antara lain" dan jangan memotong daftar di tengah.
+8. Jawab dalam bahasa Indonesia.
 
 KONTEKS:
 {konteks}
@@ -90,16 +112,49 @@ def panggil_llm(isi):
                 raise
 
 
+def nomor_pasal(tanya):
+    """Ambil nomor pasal yang disebut di pertanyaan: 'pasal 5', 'pasal 5 dan 6', 'pasal 5-7'."""
+    m = re.search(r"pasal\s*((?:\d+(?:\s*(?:,|dan|&|-|sampai|hingga|s\.d\.)\s*)?)+)",
+                  tanya, flags=re.IGNORECASE)
+    if not m:
+        return []
+    bagian = m.group(1)
+    pola_rentang = r"(\d+)\s*(?:-|sampai|hingga|s\.d\.)\s*(\d+)"
+    angka = set()
+    for a, b in re.findall(pola_rentang, bagian):
+        angka.update(range(int(a), min(int(b), int(a) + 20) + 1))
+    angka.update(int(x) for x in re.findall(r"\d+", re.sub(pola_rentang, " ", bagian)))
+    return sorted(angka)
+
+
+def cari_pasal(nomor):
+    """Semua potongan dari pasal-pasal yang diminta, urut nomor pasal lalu halaman."""
+    hasil = []
+    for urutan, c in enumerate(chunks):
+        m = re.match(r"\s*pasal\s*(\d+)", str(c["pasal"]), flags=re.IGNORECASE)
+        if m and int(m.group(1)) in nomor:
+            hasil.append((int(m.group(1)), c["hal_mulai"], urutan, c))
+    hasil.sort(key=lambda x: x[:3])
+    return [(c, 1.0) for *_, c in hasil]
+
+
 def jawab(tanya, top_k, ambang):
-    hasil = cari(tanya, top_k)
-    skor_tertinggi = hasil[0][1]
-    if skor_tertinggi < ambang:
-        return TIDAK_ADA, hasil
+    nomor = nomor_pasal(tanya)
+    pasal_utuh = bool(nomor)
+    if pasal_utuh:
+        hasil = cari_pasal(nomor)      # pasal disebut langsung: lewati ambang kemiripan
+        if not hasil:
+            return TIDAK_ADA, []       # nomor pasal tidak ada di dokumen
+    else:
+        hasil = cari(tanya, top_k)
+        if hasil[0][1] < ambang:
+            return TIDAK_ADA, hasil
     konteks = "\n\n".join(
         f"[{c['pasal']}, halaman {c['hal_mulai']}-{c['hal_akhir']}]\n{c['teks']}"
         for c, _ in hasil
     )
-    prompt = PROMPT.format(dokumen=hasil[0][0]["dokumen"], konteks=konteks, tanya=tanya)
+    templat = PROMPT_PASAL if pasal_utuh else PROMPT
+    prompt = templat.format(dokumen=hasil[0][0]["dokumen"], konteks=konteks, tanya=tanya)
     teks = panggil_llm(prompt).strip()
     return (teks or "Jawaban kosong. Coba ulangi pertanyaannya."), hasil
 

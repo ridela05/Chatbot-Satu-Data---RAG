@@ -49,7 +49,7 @@ def _tutup_menu():
 
 
 def tombol_riwayat():
-    """Tombol Riwayat: daftar obrolan dengan menu titik tiga (Sematkan, Ganti nama, Hapus)."""
+    """Tombol Riwayat: daftar obrolan rata seperti Claude, menu titik tiga muncul saat disorot."""
     with st.popover("Riwayat", icon=":material/history:"):
         data = _muat()
         if not data:
@@ -61,58 +61,53 @@ def tombol_riwayat():
 
         for id_obrolan, o in urut:
             with st.container(key=f"baris_{id_obrolan}"):
-                kiri, kanan = st.columns([6, 1], vertical_alignment="center")
 
                 # --- mode ganti nama ---
                 if st.session_state.get("rename_id") == id_obrolan:
-                    judul_baru = kiri.text_input("Nama obrolan", value=o["judul"],
-                                                 key=f"input_nama_{id_obrolan}",
-                                                 label_visibility="collapsed")
-                    simpan_btn, batal_btn = kanan.columns(2)
-                    if simpan_btn.button("", icon=":material/check:", key=f"ok_{id_obrolan}"):
+                    judul_baru = st.text_input("Nama obrolan", value=o["judul"],
+                                               key=f"input_nama_{id_obrolan}",
+                                               label_visibility="collapsed")
+                    k1, k2 = st.columns(2)
+                    if k1.button("Simpan", key=f"ok_{id_obrolan}", width="stretch"):
                         data[id_obrolan]["judul"] = judul_baru.strip() or o["judul"]
                         _tulis(data)
                         _tutup_menu()
                         st.rerun()
-                    if batal_btn.button("", icon=":material/close:", key=f"batal_{id_obrolan}"):
+                    if k2.button("Batal", key=f"batal_{id_obrolan}", width="stretch"):
                         _tutup_menu()
                         st.rerun()
                     continue
 
                 # --- baris biasa ---
                 ikon = ":material/push_pin:" if o.get("sematkan") else None
-                if kiri.button(o["judul"], key=f"buka_{id_obrolan}", icon=ikon, width="stretch"):
+                if st.button(o["judul"], key=f"buka_{id_obrolan}", icon=ikon, width="stretch"):
                     st.session_state.riwayat = o["pesan"]
                     st.session_state.id_obrolan = id_obrolan
                     _tutup_menu()
                     st.rerun()
 
-                if kanan.button("", icon=":material/more_horiz:", key=f"more_{id_obrolan}",
-                                help="Opsi"):
-                    # klik lagi pada titik tiga yang sama = tutup menu
+                # titik tiga: tampil saat baris disorot (diatur lewat CSS)
+                if st.button("", icon=":material/more_horiz:", key=f"more_{id_obrolan}"):
                     if st.session_state.get("menu_id") == id_obrolan:
-                        st.session_state.pop("menu_id")
+                        st.session_state.pop("menu_id")   # klik lagi = tutup
                     else:
                         st.session_state.menu_id = id_obrolan
                     st.rerun()
 
-                # --- menu muncul di bawah baris ---
+                # --- menu melayang ---
                 if st.session_state.get("menu_id") == id_obrolan:
                     with st.container(key="menu_obrolan"):
                         label_pin = "Lepas sematan" if o.get("sematkan") else "Sematkan"
-                        if st.button(label_pin, icon=":material/push_pin:",
-                                     key="aksi_pin", width="stretch"):
+                        if st.button(label_pin, key="aksi_pin", width="stretch"):
                             data[id_obrolan]["sematkan"] = not o.get("sematkan", False)
                             _tulis(data)
                             _tutup_menu()
                             st.rerun()
-                        if st.button("Ganti nama", icon=":material/edit:",
-                                     key="aksi_ganti", width="stretch"):
+                        if st.button("Ganti nama", key="aksi_ganti", width="stretch"):
                             st.session_state.rename_id = id_obrolan
                             st.session_state.pop("menu_id", None)
                             st.rerun()
-                        if st.button("Hapus", icon=":material/delete:",
-                                     key="aksi_hapus", width="stretch"):
+                        if st.button("Hapus", key="aksi_hapus", width="stretch"):
                             del data[id_obrolan]
                             _tulis(data)
                             if st.session_state.get("id_obrolan") == id_obrolan:
