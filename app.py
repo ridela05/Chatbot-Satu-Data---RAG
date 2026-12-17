@@ -2,6 +2,8 @@ import json
 import os
 import re
 import time
+from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import streamlit as st
@@ -35,6 +37,10 @@ ATURAN:
 5. Jawab dalam bahasa Indonesia yang jelas dan ringkas.
 6. Kalau jawabannya berupa beberapa butir (misalnya daftar tugas), tulis sebagai daftar poin: satu butir per baris, diawali tanda "-".
 
+SARAN LANJUTAN: kalau kamu menjawab dari KONTEKS, setelah jawaban selesai tulis satu baris "###SARAN",
+lalu tepat 3 pertanyaan lanjutan singkat (maksimal 10 kata) yang jawabannya ada di dokumen,
+satu per baris diawali "- ". Jangan tulis bagian ini kalau jawabanmu "Informasi tersebut tidak ditemukan di dokumen."
+
 KONTEKS:
 {konteks}
 
@@ -55,6 +61,10 @@ ATURAN:
 6. Teks berasal dari OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
 7. Jangan menulis "antara lain" dan jangan memotong daftar di tengah.
 8. Jawab dalam bahasa Indonesia.
+
+SARAN LANJUTAN: kalau kamu menjawab dari KONTEKS, setelah jawaban selesai tulis satu baris "###SARAN",
+lalu tepat 3 pertanyaan lanjutan singkat (maksimal 10 kata) yang jawabannya ada di dokumen,
+satu per baris diawali "- ". Jangan tulis bagian ini kalau jawabanmu "Informasi tersebut tidak ditemukan di dokumen."
 
 KONTEKS:
 {konteks}
@@ -112,6 +122,66 @@ def panggil_llm(isi):
                 raise
 
 
+PENANDA_SARAN = "###SARAN"
+
+
+def _stream_mentah(prompt, wadah):
+    """Generator jawaban bertahap untuk st.write_stream.
+    Bagian setelah ###SARAN tidak ditampilkan; pertanyaan lanjutannya disimpan di wadah["saran"]."""
+    buf, sisa, ketemu, ada_keluaran = "", "", False, False
+    for percobaan in range(3):
+        try:
+            for potongan in client.models.generate_content_stream(model=LLM_MODEL, contents=prompt):
+                t = potongan.text or ""
+                if not t:
+                    continue
+                if ketemu:
+                    sisa += t
+                    continue
+                buf += t
+                i = buf.find(PENANDA_SARAN)
+                if i >= 0:
+                    ketemu = True
+                    sisa = buf[i + len(PENANDA_SARAN):]
+                    if buf[:i]:
+                        ada_keluaran = True
+                        yield buf[:i]
+                    buf = ""
+                else:  # tahan ekor sepanjang penanda, siapa tahu penanda terpotong antar potongan
+                    aman = len(buf) - (len(PENANDA_SARAN) - 1)
+                    if aman > 0:
+                        ada_keluaran = True
+                        yield buf[:aman]
+                        buf = buf[aman:]
+            break
+        except Exception as e:
+            if "429" in str(e) and percobaan < 2 and not ada_keluaran:
+                buf, sisa, ketemu = "", "", False
+                time.sleep(20)
+            else:
+                raise
+    if buf and not ketemu:
+        yield buf
+    saran = []
+    for baris in sisa.splitlines():
+        baris = baris.strip().lstrip("-\u2022*0123456789. ").strip()
+        if len(baris) > 5 and any(ch.isalpha() for ch in baris):
+            saran.append(baris)
+    wadah["saran"] = saran[:3]
+
+
+JEDA_KATA = 0.015  # detik per kata; naikkan kalau ingin mengetik lebih lambat
+
+
+def stream_llm(prompt, wadah):
+    """Seperti _stream_mentah, tapi dipecah per kata dengan jeda kecil supaya efek mengetik
+    selalu terlihat, walau Gemini mengirim potongan besar sekaligus."""
+    for potongan in _stream_mentah(prompt, wadah):
+        for kata in re.findall(r"\S+\s*|\s+", potongan):
+            yield kata
+            time.sleep(JEDA_KATA)
+
+
 def nomor_pasal(tanya):
     """Ambil nomor pasal yang disebut di pertanyaan: 'pasal 5', 'pasal 5 dan 6', 'pasal 5-7'."""
     m = re.search(r"pasal\s*((?:\d+(?:\s*(?:,|dan|&|-|sampai|hingga|s\.d\.)\s*)?)+)",
@@ -138,25 +208,25 @@ def cari_pasal(nomor):
     return [(c, 1.0) for *_, c in hasil]
 
 
-def jawab(tanya, top_k, ambang):
+def siapkan(tanya, top_k, ambang):
+    """Cari bagian dokumen yang relevan. Mengembalikan (prompt, hasil, jawaban_langsung)."""
     nomor = nomor_pasal(tanya)
     pasal_utuh = bool(nomor)
     if pasal_utuh:
         hasil = cari_pasal(nomor)      # pasal disebut langsung: lewati ambang kemiripan
         if not hasil:
-            return TIDAK_ADA, []       # nomor pasal tidak ada di dokumen
+            return None, [], TIDAK_ADA  # nomor pasal tidak ada di dokumen
     else:
         hasil = cari(tanya, top_k)
         if hasil[0][1] < ambang:
-            return TIDAK_ADA, hasil
+            return None, hasil, TIDAK_ADA
     konteks = "\n\n".join(
         f"[{c['pasal']}, halaman {c['hal_mulai']}-{c['hal_akhir']}]\n{c['teks']}"
         for c, _ in hasil
     )
     templat = PROMPT_PASAL if pasal_utuh else PROMPT
     prompt = templat.format(dokumen=hasil[0][0]["dokumen"], konteks=konteks, tanya=tanya)
-    teks = panggil_llm(prompt).strip()
-    return (teks or "Jawaban kosong. Coba ulangi pertanyaannya."), hasil
+    return prompt, hasil, None
 
 
 def transkripsi(audio_bytes):
@@ -175,8 +245,10 @@ if "antri" not in st.session_state:
 
 def tampilkan_sumber(hasil):
     with st.expander("Sumber yang dibaca"):
-        for c, s in hasil:
-            st.markdown(f"**{c['pasal']}**, halaman {c['hal_mulai']}-{c['hal_akhir']} (kemiripan {s:.3f})")
+        for c, sk in hasil:
+            # skor 1.0 berarti pasal diambil langsung (bukan hasil pencarian makna): sembunyikan angkanya
+            info = f" (kemiripan {sk:.3f})" if sk < 1.0 else ""
+            st.markdown(f"**{c['pasal']}**, halaman {c['hal_mulai']}-{c['hal_akhir']}{info}")
             st.caption(c["teks"][:400] + ("..." if len(c["teks"]) > 400 else ""))
 
 
@@ -187,12 +259,44 @@ def tampilkan_pesan_user(isi, dari_suara=False):
             st.caption("Ditranskripsi dari suara")
 
 
-def isi_gelembung_bot(isi, hasil, bisa_suara):
+def simpan_umpan_balik(i):
+    """Dipanggil saat jempol ditekan. 1 = suka, 0 = tidak suka, None = dicabut."""
+    nilai = st.session_state.get(f"fb_{i}")
+    pesan = st.session_state.riwayat[i]
+    pesan["nilai"] = nilai
+    riwayat.simpan(st.session_state.riwayat)
+    berkas = Path("data/umpan_balik.json")
+    try:
+        catatan = json.loads(berkas.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        catatan = {}
+    kunci = f"{st.session_state.get('id_obrolan', '-')}:{i}"
+    if nilai is None:
+        catatan.pop(kunci, None)
+    else:
+        tanya = st.session_state.riwayat[i - 1]["isi"] if i > 0 else ""
+        catatan[kunci] = {"waktu": datetime.now().isoformat(timespec="seconds"),
+                          "pertanyaan": tanya, "jawaban": pesan["isi"], "nilai": nilai}
+    berkas.parent.mkdir(exist_ok=True)
+    berkas.write_text(json.dumps(catatan, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def tampilkan_saran(i, saran):
+    with st.container(key=f"saranlanjut_{i}", horizontal=True):
+        for j, teks in enumerate(saran):
+            if st.button(teks, key=f"sl_{i}_{j}"):
+                antrikan({"teks": teks, "audio": None})
+
+
+def isi_gelembung_bot(i, pesan, tampil_saran):
+    isi, hasil = pesan["isi"], pesan.get("hasil")
     st.markdown(isi)
     if hasil and TIDAK_ADA not in isi:
         tampilkan_sumber(hasil)
-    if bisa_suara:
-        ui.tombol_dengar(isi)
+    if pesan.get("bisa_suara"):
+        ui.baris_aksi(i, isi, simpan_umpan_balik, pesan.get("nilai"))
+    if tampil_saran and pesan.get("saran") and TIDAK_ADA not in isi:
+        tampilkan_saran(i, pesan["saran"])
 
 
 def kolom_input(kunci):
@@ -236,19 +340,25 @@ def proses(item):
     st.session_state.riwayat.append({"peran": "user", "isi": tanya, "dari_suara": dari_suara})
     tampilkan_pesan_user(tanya, dari_suara)
     with st.chat_message("assistant", avatar=ui.AVATAR_BOT):
-        with st.spinner("Mencari dan menyusun jawaban..."):
-            try:
-                jawaban, hasil = jawab(tanya, st.session_state.get("top_k", 5),
-                                       st.session_state.get("ambang", 0.72))
-            except Exception as e:
-                jawaban, hasil = f"Terjadi kesalahan: {e}", None
-        bisa_suara = hasil is not None
-        isi_gelembung_bot(jawaban, hasil, bisa_suara)
+        wadah = {"saran": []}
+        try:
+            with st.spinner("Mencari bagian dokumen yang relevan..."):
+                prompt, hasil, langsung = siapkan(tanya, st.session_state.get("top_k", 5),
+                                                  st.session_state.get("ambang", 0.72))
+            if langsung:
+                jawaban = langsung
+                st.markdown(jawaban)
+            else:
+                jawaban = st.write_stream(stream_llm(prompt, wadah)).strip()
+                jawaban = jawaban or "Jawaban kosong. Coba ulangi pertanyaannya."
+        except Exception as e:
+            jawaban, hasil, wadah = f"Terjadi kesalahan: {e}", None, {"saran": []}
     st.session_state.riwayat.append(
-        {"peran": "assistant", "isi": jawaban, "hasil": hasil, "bisa_suara": bisa_suara}
+        {"peran": "assistant", "isi": jawaban, "hasil": hasil, "bisa_suara": hasil is not None,
+         "saran": wadah["saran"]}
     )
     riwayat.simpan(st.session_state.riwayat)
-    st.rerun()  # supaya daftar Riwayat langsung terbarui
+    st.rerun()  # tampilkan sumber, ikon aksi, dan saran; sekaligus perbarui daftar Riwayat
 
 
 # ---------- Bilah atas ----------
@@ -283,12 +393,13 @@ if not st.session_state.riwayat and st.session_state.antri is None:
 
 # ---------- Percakapan ----------
 with st.container(key="riwayat"):
-    for pesan in st.session_state.riwayat:
+    for i, pesan in enumerate(st.session_state.riwayat):
         if pesan["peran"] == "user":
             tampilkan_pesan_user(pesan["isi"], pesan.get("dari_suara", False))
         else:
+            terakhir = i == len(st.session_state.riwayat) - 1
             with st.chat_message("assistant", avatar=ui.AVATAR_BOT):
-                isi_gelembung_bot(pesan["isi"], pesan.get("hasil"), pesan.get("bisa_suara", False))
+                isi_gelembung_bot(i, pesan, terakhir and st.session_state.antri is None)
     if st.session_state.antri is not None:
         proses(st.session_state.antri)
 

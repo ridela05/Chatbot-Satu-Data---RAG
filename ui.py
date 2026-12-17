@@ -2,7 +2,7 @@
 
 Gaya: langit biru lembut, judul besar di tengah, kolom input kaca.
 Berisi tema/CSS, bagian atas halaman, gelembung chat gaya WhatsApp, dan tombol suara
-(jawaban dibacakan lewat suara bawaan browser). Logika RAG ada di app.py.
+(jawaban dibacakan lewat suara bawaan browser), salin, dan umpan balik. Logika RAG ada di app.py.
 """
 import html
 import json
@@ -215,54 +215,91 @@ html, body, .stApp, .stApp p, .stApp label, .stApp input, .stApp textarea, .stAp
 [class*="st-key-ok_"] button, [class*="st-key-batal_"] button {
     padding: 4px 10px !important; min-height: 0 !important; font-size: 13px !important;
 }
+
+/* ---------- Saran lanjutan dan ikon aksi ---------- */
+[class*="st-key-saranlanjut_"] { margin-top: 10px; gap: 8px; }
+[class*="st-key-saranlanjut_"] .stButton button {
+    background: rgba(255,255,255,.7); font-weight: 600; font-size: 13px;
+    padding: 6px 14px; text-align: left;
+}
+[class*="st-key-aksi_"] { margin-top: 2px; gap: 2px !important; align-items: center; }
+[data-testid="stFeedback"] { gap: 2px; }
+[data-testid="stFeedback"] button { color: #5A7299; border-radius: 8px; }
+[data-testid="stFeedback"] button:hover { background: rgba(15, 40, 90, .08); }
 </style>
 """
 
-_HTML_DENGAR = """
+_HTML_AKSI = """
 <meta charset="utf-8">
 <style>
-  body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif; display: flex; align-items: center; gap: 8px; }
+  body { margin: 0; display: flex; align-items: center; gap: 2px; font-family: system-ui, sans-serif; }
   button {
-    display: inline-flex; align-items: center; gap: 6px;
-    background: #EAF1FC; color: #0B2A5B; border: 1px solid #C5D6F0; border-radius: 999px;
-    padding: 6px 14px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit;
+    width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+    background: transparent; border: none; border-radius: 8px; cursor: pointer; color: #5A7299; padding: 0;
   }
-  button:hover { background: #DCE8FA; border-color: #2F7BF0; }
-  svg { width: 14px; height: 14px; fill: currentColor; }
-  #info { font-size: 12px; color: #4A6590; }
+  button:hover { background: rgba(15, 40, 90, .08); color: #0B2A5B; }
+  svg { width: 17px; height: 17px; fill: currentColor; }
+  .sembunyi { display: none; }
 </style>
-<button id="putar"><svg viewBox="0 0 24 24"><path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>Dengarkan</button>
-<button id="henti"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>Berhenti</button>
-<span id="info"></span>
+<button id="salin" title="Salin jawaban">
+  <svg id="i-salin" viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>
+  <svg id="i-ok" class="sembunyi" viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
+</button>
+<button id="suara" title="Dengarkan jawaban">
+  <svg id="i-putar" viewBox="0 0 24 24"><path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+  <svg id="i-henti" class="sembunyi" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+</button>
 <script>
 const potongan = __DATA__;
+const teksSalin = __TEKS__;
 const synth = window.speechSynthesis;
-const info = document.getElementById("info");
+const tombolSuara = document.getElementById("suara");
+let sesi = 0, bicara = false;
 if (synth) { synth.getVoices(); }
 
+function tampil(id, ya) { document.getElementById(id).classList.toggle("sembunyi", !ya); }
+function ikonSuara(sedangBicara) {
+  bicara = sedangBicara;
+  tampil("i-putar", !sedangBicara); tampil("i-henti", sedangBicara);
+  tombolSuara.title = sedangBicara ? "Berhenti" : "Dengarkan jawaban";
+}
 function suaraIndonesia() {
   const daftar = synth.getVoices();
   return daftar.find(v => v.lang && v.lang.toLowerCase().replace("_", "-").startsWith("id")) || null;
 }
 
-function putar() {
-  if (!synth) { info.textContent = "Browser ini tidak mendukung suara."; return; }
+tombolSuara.onclick = () => {
+  if (!synth) { tombolSuara.title = "Browser ini tidak mendukung suara."; return; }
+  if (bicara) { sesi++; synth.cancel(); ikonSuara(false); return; }
+  sesi++; const saya = sesi;
   synth.cancel();
   const suara = suaraIndonesia();
-  info.textContent = suara ? "Sedang membaca..." :
-    "Suara bahasa Indonesia tidak ditemukan; memakai suara bawaan.";
+  ikonSuara(true);
   potongan.forEach((kalimat, i) => {
     const u = new SpeechSynthesisUtterance(kalimat);
     u.lang = "id-ID";
     if (suara) { u.voice = suara; }
-    u.onerror = () => { info.textContent = "Suara gagal diputar."; };
-    if (i === potongan.length - 1 && suara) { u.onend = () => { info.textContent = ""; }; }
+    u.onerror = () => { if (saya === sesi) { ikonSuara(false); } };
+    if (i === potongan.length - 1) { u.onend = () => { if (saya === sesi) { ikonSuara(false); } }; }
     synth.speak(u);
   });
-}
+};
 
-document.getElementById("putar").onclick = putar;
-document.getElementById("henti").onclick = () => { if (synth) { synth.cancel(); } info.textContent = ""; };
+document.getElementById("salin").onclick = async () => {
+  let ok = false;
+  try { await navigator.clipboard.writeText(teksSalin); ok = true; } catch (e) {}
+  if (!ok) {
+    const ta = document.createElement("textarea");
+    ta.value = teksSalin; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    ta.remove();
+  }
+  if (ok) {
+    tampil("i-salin", false); tampil("i-ok", true);
+    setTimeout(() => { tampil("i-salin", true); tampil("i-ok", false); }, 1500);
+  }
+};
 </script>
 """
 
@@ -330,18 +367,22 @@ def _pecah_untuk_suara(teks: str, maks: int = 200) -> list[str]:
     return hasil
 
 
-def _tampilkan_html_js(isi_html: str, tinggi: int) -> None:
+def _tampilkan_html_js(isi_html: str, tinggi: int, lebar: int | None = None) -> None:
     if hasattr(st, "iframe"):
-        st.iframe(isi_html, height=tinggi)
+        st.iframe(isi_html, width=lebar or "stretch", height=tinggi)
     else:
         import streamlit.components.v1 as components
 
-        components.html(isi_html, height=tinggi)
+        components.html(isi_html, width=lebar, height=tinggi)
 
 
-def tombol_dengar(teks: str) -> None:
+def baris_aksi(kunci, teks: str, saat_ubah, nilai_awal=None) -> None:
+    """Baris ikon di bawah jawaban: salin, dengarkan/berhenti, suka, tidak suka."""
     kalimat = _pecah_untuk_suara(_bersihkan_untuk_suara(teks))
-    if not kalimat:
-        return
     data = json.dumps(kalimat, ensure_ascii=False).replace("</", "<\\/")
-    _tampilkan_html_js(_HTML_DENGAR.replace("__DATA__", data), 46)
+    salinan = json.dumps(teks, ensure_ascii=False).replace("</", "<\\/")
+    isi = _HTML_AKSI.replace("__DATA__", data).replace("__TEKS__", salinan)
+    with st.container(key=f"aksi_{kunci}", horizontal=True, vertical_alignment="center", gap="xsmall"):
+        _tampilkan_html_js(isi, 36, 72)
+        st.feedback("thumbs", key=f"fb_{kunci}", default=nilai_awal,
+                    on_change=saat_ubah, args=(kunci,))
