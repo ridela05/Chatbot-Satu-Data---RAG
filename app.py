@@ -170,7 +170,7 @@ def _stream_mentah(prompt, wadah):
     wadah["saran"] = saran[:3]
 
 
-JEDA_KATA = 0.015  # detik per kata; naikkan kalau ingin mengetik lebih lambat
+JEDA_KATA = 0.012  # detik per kata; naikkan kalau ingin mengetik lebih lambat
 
 
 def stream_llm(prompt, wadah):
@@ -259,10 +259,11 @@ def tampilkan_pesan_user(isi, dari_suara=False):
             st.caption("Ditranskripsi dari suara")
 
 
-def simpan_umpan_balik(i):
-    """Dipanggil saat jempol ditekan. 1 = suka, 0 = tidak suka, None = dicabut."""
-    nilai = st.session_state.get(f"fb_{i}")
+def simpan_umpan_balik(i, nilai):
+    """Dipanggil saat jempol ditekan. nilai: 1 = suka, 0 = tidak suka, None = dicabut."""
     pesan = st.session_state.riwayat[i]
+    if nilai is not None:
+        st.toast("Terima kasih atas masukanmu!", icon=":material/check_circle:")
     pesan["nilai"] = nilai
     riwayat.simpan(st.session_state.riwayat)
     berkas = Path("data/umpan_balik.json")
@@ -301,7 +302,7 @@ def isi_gelembung_bot(i, pesan, tampil_saran):
 
 def kolom_input(kunci):
     """Kolom tanya dengan ikon mikrofon. Mengembalikan {"teks","audio"} atau None."""
-    teks_bantu = "Ketik atau rekam pertanyaanmu..."
+    teks_bantu = "Ketik atau rekam suara..."
     try:
         nilai = st.chat_input(teks_bantu, key=kunci, accept_audio=True)
     except TypeError:  # Streamlit lama tanpa input suara
@@ -364,7 +365,7 @@ def proses(item):
 # ---------- Bilah atas ----------
 with st.container(key="topbar", horizontal=True, horizontal_alignment="distribute"):
     st.markdown(ui.merek_html(), unsafe_allow_html=True)
-    with st.container(horizontal=True, horizontal_alignment="right", width="content"):
+    with st.container(key="topbar_aksi", horizontal=True, horizontal_alignment="right", width="content"):
         riwayat.tombol_riwayat()
         with st.popover("Pengaturan", icon=":material/tune:"):
             st.slider("Ambang kemiripan penolakan", 0.50, 0.90, 0.72, 0.01, key="ambang")

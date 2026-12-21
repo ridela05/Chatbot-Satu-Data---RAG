@@ -223,9 +223,64 @@ html, body, .stApp, .stApp p, .stApp label, .stApp input, .stApp textarea, .stAp
     padding: 6px 14px; text-align: left;
 }
 [class*="st-key-aksi_"] { margin-top: 2px; gap: 2px !important; align-items: center; }
-[data-testid="stFeedback"] { gap: 2px; }
-[data-testid="stFeedback"] button { color: #5A7299; border-radius: 8px; }
-[data-testid="stFeedback"] button:hover { background: rgba(15, 40, 90, .08); }
+[class*="st-key-fbsuka_"] button, [class*="st-key-fbtidak_"] button {
+    background: transparent !important; border: none !important; box-shadow: none !important;
+    border-radius: 8px !important; min-height: 0 !important; width: 32px; height: 32px;
+    padding: 0 !important; color: #5A7299 !important;
+}
+[class*="st-key-fbsuka_"] button:hover, [class*="st-key-fbtidak_"] button:hover {
+    background: rgba(15, 40, 90, .08) !important; color: #0B2A5B !important;
+}
+/* jempol yang terpilih: biru, latar tipis, ikon penuh */
+[class*="st-key-fbsuka_on_"] button, [class*="st-key-fbtidak_on_"] button {
+    color: #1E63C9 !important; background: rgba(30, 99, 201, .14) !important;
+}
+[class*="st-key-fbsuka_on_"] button span, [class*="st-key-fbtidak_on_"] button span {
+    font-variation-settings: "FILL" 1 !important;
+}
+
+/* ---------- Tampilan HP / layar kecil ---------- */
+@media (max-width: 640px) {
+    .block-container { padding-left: .8rem !important; padding-right: .8rem !important; padding-top: .8rem !important; }
+
+    /* bilah atas: satu baris, tombol hanya ikon */
+    .st-key-topbar {
+        border-radius: 22px; padding: 6px 8px 6px 12px;
+        flex-wrap: nowrap !important; gap: 6px !important;
+    }
+    .st-key-topbar_aksi { flex-wrap: nowrap !important; gap: 6px !important; }
+    .st-key-topbar_aksi button { padding: 8px 12px !important; }
+    .st-key-topbar_aksi button p { display: none; }
+    .brand img { width: 32px; height: 32px; }
+    .brand b { font-size: 14px; }
+    .brand span { display: none; }
+
+    /* halaman awal */
+    .hero { padding-top: 2vh; }
+    .hero .tag { font-size: 12px; padding: 5px 12px; }
+    .hero h1 { font-size: clamp(30px, 9vw, 44px); margin: 16px auto 12px; }
+    .hero p { font-size: 14.5px; }
+    .st-key-tengah { margin-top: 18px; }
+    [data-testid="stChatInput"] textarea { font-size: 15px; }
+    .st-key-saran { gap: 8px; }
+    .st-key-saran .stButton button { font-size: 13px; padding: 6px 14px; }
+    .catatan { font-size: 11.5px; }
+
+    /* percakapan */
+    [data-testid="stChatMessage"] { padding: 10px 14px; max-width: 100%; gap: .6rem; }
+    [data-testid="stChatMessage"]:has(.msg-user) { max-width: 88%; }
+    [data-testid="stChatMessage"] p, [data-testid="stChatMessage"] li { font-size: 14.5px; line-height: 1.65; }
+    [data-testid="stChatMessage"] ul { margin-left: .2rem; padding-left: 1rem; }
+    [class*="st-key-saranlanjut_"] .stButton button { font-size: 12.5px; padding: 5px 12px; }
+
+    /* panel Riwayat dan Pengaturan tidak boleh melebihi layar */
+    [data-testid="stPopoverBody"] { width: min(330px, 92vw) !important; }
+    [data-testid="stPopoverBody"]:has([data-testid="stSlider"]) { width: min(290px, 92vw) !important; }
+}
+/* layar sangat sempit: tinggal logo supaya ikon tombol muat */
+@media (max-width: 420px) {
+    .brand > div { display: none; }
+}
 </style>
 """
 
@@ -384,5 +439,9 @@ def baris_aksi(kunci, teks: str, saat_ubah, nilai_awal=None) -> None:
     isi = _HTML_AKSI.replace("__DATA__", data).replace("__TEKS__", salinan)
     with st.container(key=f"aksi_{kunci}", horizontal=True, vertical_alignment="center", gap="xsmall"):
         _tampilkan_html_js(isi, 36, 72)
-        st.feedback("thumbs", key=f"fb_{kunci}", default=nilai_awal,
-                    on_change=saat_ubah, args=(kunci,))
+        for nilai, nama, ikon, bantuan in ((1, "suka", ":material/thumb_up:", "Jawaban bagus"),
+                                           (0, "tidak", ":material/thumb_down:", "Jawaban kurang tepat")):
+            aktif = nilai_awal == nilai
+            st.button("", icon=ikon, help=bantuan,
+                      key=f"fb{nama}_{'on' if aktif else 'off'}_{kunci}",
+                      on_click=saat_ubah, args=(kunci, None if aktif else nilai))
