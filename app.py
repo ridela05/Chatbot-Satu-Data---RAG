@@ -101,11 +101,33 @@ if not os.environ.get("GEMINI_API_KEY"):
 chunks, emb, model, client = muat_sumber()
 
 
+# pasal yang dihapus Pergub 22/2025 -> pasal pengganti yang mengatur hal yang sama
+PENGGANTI = {"14": "12C", "15": "12D", "16": "12E"}
+
+
 def cari(tanya, top_k):
     q = model.encode([f"query: {tanya}"], normalize_embeddings=True)[0]
     skor = emb @ q
-    urut = np.argsort(-skor)[:top_k]
-    return [(chunks[i], float(skor[i])) for i in urut]
+    hasil, ambil_pengganti = [], {}
+    for i in np.argsort(-skor):
+        c = chunks[i]
+        pid = corpus.id_pasal(c["pasal"])
+        if c.get("diubah_oleh") == "dihapus" or c.get("status") == "dihapus":
+            if pid in PENGGANTI:  # jangan pakai pasal terhapus, ambil penggantinya
+                ambil_pengganti.setdefault(PENGGANTI[pid], float(skor[i]))
+            continue
+        if c.get("diubah_oleh") == "diubah":  # versi lama yang sudah diubah
+            continue
+        hasil.append((c, float(skor[i])))
+        if len(hasil) == top_k:
+            break
+    for pid, sk in ambil_pengganti.items():
+        for c in chunks:
+            sudah = any(c is h for h, _ in hasil)
+            if c["dok_id"] == "22_2025" and corpus.id_pasal(c["pasal"]) == pid and not sudah:
+                hasil.append((c, sk))
+    hasil.sort(key=lambda x: -x[1])
+    return hasil
 
 
 def panggil_llm(isi):
