@@ -216,6 +216,11 @@ def siapkan(tanya, top_k, ambang):
         hasil = cari_pasal(nomor)      # pasal disebut langsung: lewati ambang kemiripan
         if not hasil:
             return None, [], TIDAK_ADA  # nomor pasal tidak ada di dokumen
+        dihapus = {corpus.id_pasal(c["pasal"]) for c, _ in hasil if c.get("status") == "dihapus"}
+        if set(nomor) <= dihapus:  # semua pasal yang ditanya sudah dihapus: jawab langsung
+            daftar = ", ".join(nomor)
+            return None, hasil, (f"Pasal {daftar} Pergub 24/2022 sudah **dihapus** oleh Pergub 22/2025 "
+                                 "dan **tidak berlaku lagi**. Isi lamanya bisa dibaca di \"Sumber yang dibaca\".")
     else:
         hasil = cari(tanya, top_k)
         if hasil[0][1] < ambang:
@@ -251,7 +256,10 @@ def tampilkan_sumber(hasil):
             info = f" (kemiripan {sk:.3f})" if sk < 1.0 else ""
             catatan = f" [{corpus.catatan_status(c)}]" if corpus.catatan_status(c) else ""
             st.markdown(f"**{c.get('dok_singkat', 'Pergub 24/2022')} · {c['pasal']}**, halaman {c['hal_mulai']}-{c['hal_akhir']}{info}{catatan}")
-            st.caption(c["teks"][:400] + ("..." if len(c["teks"]) > 400 else ""))
+            if c.get("diubah_oleh") == "dihapus":
+                st.caption(rapikan(c["teks"]))  # pasal terhapus: tampilkan isi lamanya lengkap
+            else:
+                st.caption(c["teks"][:400] + ("..." if len(c["teks"]) > 400 else ""))
 
 
 def tampilkan_pesan_user(isi, dari_suara=False):
