@@ -1,6 +1,11 @@
 # Chatbot Satu Data Aceh (RAG)
 
-Chatbot tanya jawab yang menjawab pertanyaan **hanya berdasarkan isi dokumen** Peraturan Gubernur Aceh Nomor 24 Tahun 2022 tentang Penyelenggaraan Satu Data. Pertanyaan yang jawabannya tidak ada di dokumen dijawab dengan "Informasi tersebut tidak ditemukan di dokumen."
+Chatbot tanya jawab yang menjawab pertanyaan **hanya berdasarkan isi dua dokumen**:
+
+- Peraturan Gubernur Aceh Nomor 24 Tahun 2022 tentang Penyelenggaraan Satu Data (aturan dasar).
+- Peraturan Gubernur Aceh Nomor 22 Tahun 2025 (perubahannya).
+
+Pertanyaan yang jawabannya tidak ada di dokumen dijawab dengan "Informasi tersebut tidak ditemukan di dokumen."
 
 Proyek ini dibuat untuk Kerja Praktik (KP) di UPTD Telematika, Dinas Komunikasi, Informatika dan Persandian (Diskominfo) Aceh.
 
@@ -13,7 +18,7 @@ Sistem memakai pendekatan **RAG (Retrieval-Augmented Generation)**: model bahasa
 ```
 Persiapan (dilakukan sekali)
   PDF -> ekstrak teks per halaman -> pembersihan dan pemecahan per pasal (chunk)
-      -> embedding (multilingual-e5-small) -> disimpan sebagai file .npy
+      -> embedding (multilingual-e5-small) -> disimpan sebagai file .npy (satu per dokumen)
 
 Saat ada pertanyaan
   Pertanyaan -> embedding -> cari chunk paling mirip (cosine similarity, top-k)
@@ -29,12 +34,14 @@ Chatbot-Satu-Data---RAG/
 ├── app.py                        # Program utama (yang dijalankan)
 ├── src/                          # Modul pendukung aplikasi
 │   ├── __init__.py
+│   ├── corpus.py
 │   ├── ui.py
 │   ├── chat_history.py
 │   └── voice.py
 ├── scripts/                      # Alat bantu, dijalankan manual lewat terminal
 │   ├── extract_pdf.py
 │   ├── chunk_document.py
+│   ├── chunk_amendment.py
 │   ├── build_index.py
 │   ├── check_articles.py
 │   ├── check_gemini.py
@@ -54,7 +61,8 @@ Chatbot-Satu-Data---RAG/
 
 - Memuat potongan dokumen, embedding, model pencarian, dan koneksi ke Gemini (`muat_sumber`).
 - Mencari potongan yang paling mirip dengan pertanyaan (`cari`).
-- Jika pertanyaan menyebut nomor pasal, misalnya "isi pasal 5", mengambil seluruh pasal itu secara langsung (`nomor_pasal`, `cari_pasal`).
+- Jika pertanyaan menyebut nomor pasal, misalnya "isi pasal 5" atau "pasal 12C", mengambil seluruh pasal itu dari kedua dokumen (`nomor_pasal`, `cari_pasal`).
+- Merapikan tampilan ayat dan huruf pada jawaban (`rapikan`).
 - Menyusun prompt, yaitu instruksi untuk Gemini beserta potongan dokumen (`siapkan`), lalu menampilkan jawaban dengan efek mengetik (`stream_llm`).
 - Mengubah pertanyaan suara menjadi teks (`transkripsi`).
 - Menyusun halaman: bilah atas, halaman awal, percakapan, sumber, dan umpan balik.
@@ -66,6 +74,7 @@ File di sini tidak dijalankan sendiri. Mereka dipanggil oleh `app.py`.
 | File | Fungsi |
 |---|---|
 | `__init__.py` | Penanda bahwa `src/` adalah paket Python, sehingga isinya bisa di-`import` |
+| `corpus.py` | Menggabungkan kedua dokumen, membuat atau memuat embedding, dan menandai pasal yang diubah atau dihapus |
 | `ui.py` | Tampilan: CSS tema, judul halaman awal, contoh pertanyaan, gelembung chat, serta tombol salin, dengarkan, suka, dan tidak suka |
 | `chat_history.py` | Riwayat obrolan: menyimpan, membuka, menyematkan, mengganti nama, dan menghapus percakapan |
 | `voice.py` | Suara bantu untuk aksesibilitas: suara sambutan, membacakan teks yang diblok, dan membacakan label tombol (nyala/mati dengan Ctrl+F2) |
@@ -77,20 +86,22 @@ Dijalankan dari folder utama, misalnya `python scripts/build_index.py`. Aplikasi
 | File | Fungsi | Kapan dijalankan |
 |---|---|---|
 | `extract_pdf.py` | Mencetak jumlah halaman, jumlah karakter, dan cuplikan teks tiap halaman PDF | Memeriksa apakah teks PDF bisa dibaca |
-| `chunk_document.py` | Membersihkan teks PDF, memecahnya per pasal, lalu menyimpan ke `data/chunks_24_2022.json` | Saat dokumen atau aturan pemecahan berubah |
-| `build_index.py` | Membuat embedding dari setiap potongan, lalu menguji pencarian lewat terminal | Sebelum pertama kali menjalankan aplikasi |
-| `check_articles.py` | Memeriksa apakah ada nomor pasal yang hilang atau label yang tercampur | Setelah `chunk_document.py` |
+| `chunk_document.py` | Memecah Pergub 24/2022 per pasal ke `data/chunks_24_2022.json` | Saat aturan pemecahan berubah |
+| `chunk_amendment.py` | Memecah Pergub 22/2025 per pasal yang diubah, disisipkan, atau dihapus ke `data/chunks_22_2025.json` | Saat aturan pemecahan berubah |
+| `build_index.py` | Membuat embedding kedua dokumen, lalu menguji pencarian lewat terminal | Opsional |
+| `check_articles.py` | Memeriksa nomor pasal yang hilang atau label tercampur (hanya Pergub 24/2022) | Setelah `chunk_document.py` |
 | `check_gemini.py` | Mengirim satu pertanyaan contoh ke Gemini | Memastikan kunci API berfungsi |
-| `ask_cli.py` | Tanya jawab lewat terminal, versi sederhana tanpa tampilan web | Menguji alur RAG. Prompt dan pengaturannya berbeda dari `app.py` |
-| `calibrate_threshold.py` | Membandingkan skor pertanyaan yang ada dan tidak ada jawabannya di dokumen | Menentukan ambang kemiripan |
+| `ask_cli.py` | Tanya jawab lewat terminal, versi sederhana (hanya Pergub 24/2022) | Menguji alur RAG dasar |
+| `calibrate_threshold.py` | Membandingkan skor pertanyaan yang ada dan tidak ada jawabannya (hanya Pergub 24/2022) | Menentukan ambang kemiripan |
 
 ### Folder `data/`
 
 | File | Isi | Ada di GitHub? |
 |---|---|---|
-| `pergup_24_2022.pdf` | Dokumen sumber | Ya |
-| `chunks_24_2022.json` | 41 potongan teks, masing-masing dengan pasal, bab, dan halaman | Ya |
-| `embeddings_e5small.npy` | Representasi angka dari setiap potongan, dibuat oleh `build_index.py` | Tidak |
+| `pergup_24_2022.pdf`, `pergub_22_2025.pdf` | Dokumen sumber | Ya |
+| `chunks_24_2022.json` | 41 potongan teks Pergub 24/2022 | Ya |
+| `chunks_22_2025.json` | 33 potongan teks Pergub 22/2025 beserta status perubahannya | Ya |
+| `embeddings_e5small.npy`, `embeddings_22_2025.npy`, `*.sha1` | Embedding tiap dokumen dan penanda untuk mendeteksi perubahan isi | Tidak |
 | `riwayat_chat.json` | Riwayat obrolan, dibuat otomatis oleh aplikasi | Tidak |
 | `umpan_balik.json` | Penilaian suka dan tidak suka, dibuat otomatis | Tidak |
 
@@ -158,15 +169,15 @@ File `.env` bersifat rahasia dan sudah dikecualikan lewat `.gitignore`. Jangan p
 
 ## Menjalankan
 
-File embedding **tidak disertakan** di repositori, jadi buat dulu sekali:
+```powershell
+streamlit run app.py
+```
 
-1. (Opsional) `python scripts/chunk_document.py` untuk membuat ulang `data/chunks_24_2022.json`. Hasilnya sudah ada di repositori. Jalankan hanya jika kamu mengubah aturan pemecahan.
-2. `python scripts/build_index.py` untuk membuat `data/embeddings_e5small.npy`. Pertama kali, model embedding (sekitar 470 MB) akan diunduh otomatis. Setelah muncul tulisan "Siap", ketik `keluar` untuk menutup.
-3. `streamlit run app.py` untuk membuka aplikasi di browser.
+File embedding tidak disertakan di repositori. Aplikasi membuatnya otomatis saat pertama kali dijalankan, jadi butuh waktu lebih lama. Model embedding (sekitar 470 MB) juga diunduh otomatis. Jika isi potongan berubah, embedding dibuat ulang dengan sendirinya.
 
-`build_index.py` hanya membuat ulang embedding jika jumlah potongan berubah. Jika isi potongan berubah tetapi jumlahnya tetap, hapus dulu `data/embeddings_e5small.npy`.
+Potongan dokumen sudah tersedia di `data/`. Skrip `chunk_document.py` dan `chunk_amendment.py` hanya perlu dijalankan kalau aturan pemecahan diubah.
 
-Jika file chunk atau embedding diubah saat aplikasi sedang berjalan, pilih **Clear cache** di menu Streamlit lalu **Rerun**.
+Jika file chunk diubah saat aplikasi sedang berjalan, pilih **Clear cache** di menu Streamlit lalu **Rerun**.
 
 ## Pengaturan di aplikasi
 
@@ -177,16 +188,16 @@ Jika file chunk atau embedding diubah saat aplikasi sedang berjalan, pilih **Cle
 
 ## Catatan dan keterbatasan
 
-- **Kualitas teks sumber.** PDF punya lapisan teks hasil OCR bawaan yang mengandung salah baca (misalnya "Kade Referensi" yang seharusnya "Kode Referensi"). Kesalahan yang ditemukan dikoreksi manual lewat daftar `KOREKSI` di `scripts/chunk_document.py`, dan mungkin masih ada yang belum terdeteksi.
+- **Kualitas teks sumber.** PDF punya lapisan teks hasil OCR yang mengandung salah baca. Kesalahan yang ditemukan dikoreksi lewat daftar `KOREKSI` di kedua skrip pemecah, dan mungkin masih ada yang belum terdeteksi.
 - **Skor kemiripan bukan tingkat akurasi.** Skor model embedding menumpuk di rentang sempit (sekitar 0.70 sampai 0.90), jadi hanya berguna untuk mengurutkan. Keputusan "tidak ditemukan" diambil Gemini berdasarkan aturan di prompt, dengan ambang skor sebagai penyaring kasar.
-- **Satu dokumen.** Chatbot hanya memuat Pergub Aceh No. 24 Tahun 2022. Peraturan ini telah diubah dengan Pergub Aceh No. 22 Tahun 2025, yang belum dimasukkan. Jawaban untuk pasal yang diubah (misalnya Pasal 5) bisa belum mutakhir.
+- **Pasal yang berubah.** Pasal Pergub 24/2022 yang diubah atau dihapus oleh Pergub 22/2025 ditandai, dan Gemini diminta memakai versi terbaru. Ini bergantung pada kepatuhan model terhadap prompt, jadi jawaban tetap perlu diperiksa.
+- **Lampiran berupa gambar.** Bagan di lampiran Pergub 22/2025 ditulis ulang secara manual menjadi teks.
 - **Kuota API.** Panggilan ke Gemini dibatasi per menit dan per hari. Jika kuota habis, aplikasi menampilkan pesan kesalahan.
 - **Bukan rujukan hukum resmi.** Selalu cocokkan jawaban dengan dokumen aslinya di [JDIH Aceh](https://jdih.acehprov.go.id/dih/view/12b9dd3c-739d-48ef-8467-13dd15eeae65).
 
 ## Rencana pengembangan
 
 - Evaluasi dengan 30 sampai 50 pertanyaan uji berlabel sumber, termasuk pertanyaan yang jawabannya tidak ada, untuk mengukur ketepatan jawaban, ketepatan sumber, dan penolakan yang tepat.
-- Menambahkan Pergub Aceh No. 22 Tahun 2025 sebagai dokumen kedua.
 - Pemecahan Pasal 1 per butir definisi dan pencarian hybrid (kata kunci dan vektor).
 
 ## Sumber dokumen
