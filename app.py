@@ -250,7 +250,7 @@ def tampilkan_sumber(hasil):
             # skor 1.0 berarti pasal diambil langsung (bukan hasil pencarian makna): sembunyikan angkanya
             info = f" (kemiripan {sk:.3f})" if sk < 1.0 else ""
             catatan = f" [{corpus.catatan_status(c)}]" if corpus.catatan_status(c) else ""
-            st.markdown(f"**{c['dok_singkat']} · {c['pasal']}**, halaman {c['hal_mulai']}-{c['hal_akhir']}{info}{catatan}")
+            st.markdown(f"**{c.get('dok_singkat', 'Pergub 24/2022')} · {c['pasal']}**, halaman {c['hal_mulai']}-{c['hal_akhir']}{info}{catatan}")
             st.caption(c["teks"][:400] + ("..." if len(c["teks"]) > 400 else ""))
 
 
@@ -290,10 +290,15 @@ def tampilkan_saran(i, saran):
             if st.button(teks, key=f"sl_{i}_{j}"):
                 antrikan({"teks": teks, "audio": None})
 
+def rapikan(teks):
+    """Ayat (1), (2) di paragraf sendiri; huruf a, b, c menjorok seperti di PDF."""
+    teks = re.sub(r"(^|[.:;])\s*(\(\d{1,2}\))\s+", r"\1\n\n\2 ", teks)
+    teks = re.sub(r"([:;](?:\s*(?:dan|atau))?)\s+([a-z]\d?\.)\s+", "\\1  \n\u2003\u2003\\2 ", teks)
+    return teks.strip()
 
 def isi_gelembung_bot(i, pesan, tampil_saran):
     isi, hasil = pesan["isi"], pesan.get("hasil")
-    st.markdown(isi)
+    st.markdown(rapikan(isi))
     if hasil and TIDAK_ADA not in isi:
         tampilkan_sumber(hasil)
     if pesan.get("bisa_suara"):
