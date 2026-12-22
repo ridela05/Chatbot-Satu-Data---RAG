@@ -13,12 +13,14 @@ from google.genai import types
 from sentence_transformers import SentenceTransformer
 
 import riwayat
+import suara_bantu
 import ui
 
 # set_page_config harus jadi perintah Streamlit pertama
 st.set_page_config(page_title="Chatbot Satu Data Aceh", page_icon="assets/favicon.png",
                    layout="wide", initial_sidebar_state="collapsed")
 ui.terapkan_tema()
+suara_bantu.pasang()
 
 load_dotenv()
 
