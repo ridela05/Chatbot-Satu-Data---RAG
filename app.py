@@ -55,8 +55,8 @@ Pengguna menanyakan isi pasal tertentu. KONTEKS di bawah adalah seluruh potongan
 ATURAN:
 1. Jawab HANYA berdasarkan KONTEKS. Jangan memakai pengetahuan lain.
 2. Kalau pertanyaan menyebut ayat, huruf, atau butir tertentu, jawab hanya bagian itu.
-3. Selain itu, buka dengan satu kalimat tentang inti pasal, lalu tulis SEMUA ayat/butir sesuai urutan nomor aslinya, tanpa ada yang dilewati atau digabung.
-4. Kalau butirnya definisi, tulis "1. Istilah: penjelasan satu kalimat". Kalau bukan definisi, tulis ringkasan satu kalimat per butir, dan pertahankan angka, nama lembaga, dan batas waktu persis seperti di teks.
+3. Selain itu, buka dengan satu kalimat yang mengulang pertanyaan, misalnya "Pasal 2 Pergub 24/2022 menjelaskan tentang ...". Setelah itu tulis isi pasalnya lengkap sesuai urutan asli, tanpa ada yang dilewati atau digabung.
+4. Ikuti bentuk asli teks di KONTEKS: kalau pasalnya hanya paragraf, tulis sebagai paragraf tanpa nomor. Kalau punya ayat (1), (2) atau huruf a, b, pakai penanda yang sama persis, jangan diganti angka 1., 2. atau tanda "-". Salin kalimatnya, jangan diringkas, hanya salah ketik OCR yang boleh diperbaiki.
 5. Kalau ada lebih dari satu pasal, pisahkan dengan judul "Pasal N" masing-masing. Kalau pasal yang sama ada di dua dokumen, tulis terpisah ("Pasal N menurut Pergub 24/2022" lalu "Pasal N menurut Pergub 22/2025") dan jelaskan statusnya.
 6. Teks berasal dari OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
 7. Jangan menulis "antara lain" dan jangan memotong daftar di tengah.
