@@ -11,7 +11,7 @@ from pathlib import Path
 
 import streamlit as st
 
-_ASSETS = Path(__file__).parent / "assets"
+_ASSETS = Path(__file__).parent.parent / "assets"
 
 AVATAR_BOT = str(_ASSETS / "logo.png")
 AVATAR_USER = ":material/person:"

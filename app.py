@@ -12,15 +12,13 @@ from google import genai
 from google.genai import types
 from sentence_transformers import SentenceTransformer
 
-import riwayat
-import suara_bantu
-import ui
+from src import chat_history, ui, voice
 
 # set_page_config harus jadi perintah Streamlit pertama
 st.set_page_config(page_title="Chatbot Satu Data Aceh", page_icon="assets/favicon.png",
                    layout="wide", initial_sidebar_state="collapsed")
 ui.terapkan_tema()
-suara_bantu.pasang()
+voice.pasang()
 
 load_dotenv()
 
@@ -267,7 +265,7 @@ def simpan_umpan_balik(i, nilai):
     if nilai is not None:
         st.toast("Terima kasih atas masukanmu!", icon=":material/check_circle:")
     pesan["nilai"] = nilai
-    riwayat.simpan(st.session_state.riwayat)
+    chat_history.simpan(st.session_state.riwayat)
     berkas = Path("data/umpan_balik.json")
     try:
         catatan = json.loads(berkas.read_text(encoding="utf-8"))
@@ -360,7 +358,7 @@ def proses(item):
         {"peran": "assistant", "isi": jawaban, "hasil": hasil, "bisa_suara": hasil is not None,
          "saran": wadah["saran"]}
     )
-    riwayat.simpan(st.session_state.riwayat)
+    chat_history.simpan(st.session_state.riwayat)
     st.rerun()  # tampilkan sumber, ikon aksi, dan saran; sekaligus perbarui daftar Riwayat
 
 
@@ -368,7 +366,7 @@ def proses(item):
 with st.container(key="topbar", horizontal=True, horizontal_alignment="distribute"):
     st.markdown(ui.merek_html(), unsafe_allow_html=True)
     with st.container(key="topbar_aksi", horizontal=True, horizontal_alignment="right", width="content"):
-        riwayat.tombol_riwayat()
+        chat_history.tombol_riwayat()
         with st.popover("Pengaturan", icon=":material/tune:"):
             st.slider("Ambang kemiripan penolakan", 0.50, 0.90, 0.72, 0.01, key="ambang")
             st.slider("Jumlah potongan yang dibaca", 2, 6, 5, key="top_k")
@@ -377,7 +375,7 @@ with st.container(key="topbar", horizontal=True, horizontal_alignment="distribut
         if st.button("Percakapan baru", type="primary", icon=":material/add:"):
             st.session_state.riwayat = []
             st.session_state.antri = None
-            riwayat.obrolan_baru()
+            chat_history.obrolan_baru()
             st.rerun()
 
 # ---------- Halaman awal ----------

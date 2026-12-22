@@ -1,5 +1,5 @@
 """Periksa data potongan (chunks): apakah semua pasal ada dan labelnya wajar.
-Jalankan:  python cek_pasal.py
+Jalankan:  python scripts/check_articles.py
 """
 import json
 import re

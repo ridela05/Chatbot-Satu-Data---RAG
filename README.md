@@ -27,13 +27,13 @@ Embedding dijalankan secara lokal di komputer. Hanya langkah penyusunan jawaban 
 | Berkas | Fungsi |
 |---|---|
 | `app.py` | Aplikasi web (Streamlit): antarmuka chat, pencarian, pemanggilan Gemini |
-| `ui.py`, `assets/`, `.streamlit/config.toml` | Tampilan: tema, logo, ikon |
-| `01_ekstrak.py` | Membaca teks per halaman dari PDF dan mencetak ringkasan untuk pengecekan |
-| `02_chunk.py` | Membersihkan teks, memecah per pasal, menyimpan `data/chunks_24_2022.json` |
-| `03_cari.py` | Membuat embedding (`data/embeddings_e5small.npy`) dan menguji pencarian lewat terminal |
-| `04_tes_llm.py` | Uji sambungan ke Gemini |
-| `05_jawab.py` | Uji alur tanya jawab lengkap lewat terminal |
-| `06_kalibrasi.py` | Percobaan ambang skor kemiripan |
+| `src/ui.py`, `assets/`, `.streamlit/config.toml` | Tampilan: tema, logo, ikon |
+| `scripts/extract_pdf.py` | Membaca teks per halaman dari PDF dan mencetak ringkasan untuk pengecekan |
+| `scripts/chunk_document.py` | Membersihkan teks, memecah per pasal, menyimpan `data/chunks_24_2022.json` |
+| `scripts/build_index.py` | Membuat embedding (`data/embeddings_e5small.npy`) dan menguji pencarian lewat terminal |
+| `scripts/check_gemini.py` | Uji sambungan ke Gemini |
+| `scripts/ask_cli.py` | Uji alur tanya jawab lengkap lewat terminal |
+| `scripts/calibrate_threshold.py` | Percobaan ambang skor kemiripan |
 | `data/pergup_24_2022.pdf` | Dokumen sumber |
 | `data/chunks_24_2022.json` | Hasil pemecahan dokumen (41 chunk) |
 | `requirements.txt` | Daftar library |
@@ -74,8 +74,8 @@ File `.env` bersifat rahasia dan sudah dikecualikan lewat `.gitignore`. Jangan p
 
 File embedding **tidak disertakan** di repositori, jadi buat dulu sekali:
 
-1. (Opsional) `python 02_chunk.py` untuk membuat ulang `data/chunks_24_2022.json`. Hasilnya sudah ada di repositori. Jalankan hanya jika kamu mengubah aturan pemecahan.
-2. `python 03_cari.py` untuk membuat `data/embeddings_e5small.npy`. Pertama kali, model embedding (sekitar 470 MB) akan diunduh otomatis. Setelah muncul tulisan "Siap", ketik `keluar` untuk menutup.
+1. (Opsional) `python scripts/chunk_document.py` untuk membuat ulang `data/chunks_24_2022.json`. Hasilnya sudah ada di repositori. Jalankan hanya jika kamu mengubah aturan pemecahan.
+2. `python scripts/build_index.py` untuk membuat `data/embeddings_e5small.npy`. Pertama kali, model embedding (sekitar 470 MB) akan diunduh otomatis. Setelah muncul tulisan "Siap", ketik `keluar` untuk menutup.
 3. `streamlit run app.py` untuk membuka aplikasi di browser.
 
 Jika file chunk atau embedding diubah saat aplikasi sedang berjalan, pilih **Clear cache** di menu Streamlit lalu **Rerun**.
@@ -89,7 +89,7 @@ Jika file chunk atau embedding diubah saat aplikasi sedang berjalan, pilih **Cle
 
 ## Catatan dan keterbatasan
 
-- **Kualitas teks sumber.** PDF punya lapisan teks hasil OCR bawaan yang mengandung salah baca (misalnya "Kade Referensi" yang seharusnya "Kode Referensi"). Kesalahan yang ditemukan dikoreksi manual lewat daftar `KOREKSI` di `02_chunk.py`, dan mungkin masih ada yang belum terdeteksi.
+- **Kualitas teks sumber.** PDF punya lapisan teks hasil OCR bawaan yang mengandung salah baca (misalnya "Kade Referensi" yang seharusnya "Kode Referensi"). Kesalahan yang ditemukan dikoreksi manual lewat daftar `KOREKSI` di `scripts/chunk_document.py`, dan mungkin masih ada yang belum terdeteksi.
 - **Skor kemiripan bukan tingkat akurasi.** Skor model embedding menumpuk di rentang sempit (sekitar 0.70 sampai 0.90), jadi hanya berguna untuk mengurutkan. Keputusan "tidak ditemukan" diambil Gemini berdasarkan aturan di prompt, dengan ambang skor sebagai penyaring kasar.
 - **Satu dokumen.** Chatbot hanya memuat Pergub Aceh No. 24 Tahun 2022. Peraturan ini telah diubah dengan Pergub Aceh No. 22 Tahun 2025, yang belum dimasukkan. Jawaban untuk pasal yang diubah (misalnya Pasal 5) bisa belum mutakhir.
 - **Kuota API.** Panggilan ke Gemini dibatasi per menit dan per hari. Jika kuota habis, aplikasi menampilkan pesan kesalahan.

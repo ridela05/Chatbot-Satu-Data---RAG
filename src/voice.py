@@ -7,8 +7,8 @@ Fitur:
 - Tombol di pojok kiri bawah dan pintasan Ctrl+F2 untuk menyalakan/mematikan.
 
 Cara pakai di app.py, tepat setelah ui.terapkan_tema():
-    import suara_bantu
-    suara_bantu.pasang()
+    from src import voice
+    voice.pasang()
 
 Suara memakai speechSynthesis bawaan browser (gratis, tanpa kuota API).
 Semua kode berjalan di browser; tidak menyentuh logika RAG.
