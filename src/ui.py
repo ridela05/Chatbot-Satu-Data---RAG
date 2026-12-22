@@ -16,7 +16,7 @@ _ASSETS = Path(__file__).parent.parent / "assets"
 AVATAR_BOT = str(_ASSETS / "logo.png")
 AVATAR_USER = ":material/person:"
 
-LABEL_DOKUMEN = "Pergub Aceh No. 24 Tahun 2022"
+LABEL_DOKUMEN = "Pergub Aceh No. 24/2022 dan perubahannya (No. 22/2025)"
 
 # Pertanyaan contoh di halaman awal (jawabannya ada di dokumen)
 SARAN = [

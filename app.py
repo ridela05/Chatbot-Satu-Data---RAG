@@ -12,7 +12,7 @@ from google import genai
 from google.genai import types
 from sentence_transformers import SentenceTransformer
 
-from src import chat_history, ui, voice
+from src import chat_history, corpus, ui, voice
 
 # set_page_config harus jadi perintah Streamlit pertama
 st.set_page_config(page_title="Chatbot Satu Data Aceh", page_icon="assets/favicon.png",
@@ -22,8 +22,6 @@ voice.pasang()
 
 load_dotenv()
 
-CHUNKS_PATH = "data/chunks_24_2022.json"
-EMB_PATH = "data/embeddings_e5small.npy"
 EMB_MODEL = "intfloat/multilingual-e5-small"
 LLM_MODEL = "gemini-3.5-flash-lite"
 
@@ -32,10 +30,12 @@ PROMPT = """Kamu adalah asisten yang menjawab pertanyaan tentang {dokumen}.
 ATURAN:
 1. Jawab HANYA berdasarkan KONTEKS di bawah. Jangan memakai pengetahuan lain.
 2. Kalau jawabannya tidak ada di KONTEKS, jawab persis: "Informasi tersebut tidak ditemukan di dokumen."
-3. Sebutkan pasal yang menjadi dasar jawaban, misalnya "(Pasal 14)".
+3. Sebutkan dokumen dan pasal yang menjadi dasar jawaban, misalnya "(Pasal 12C Pergub 22/2025)".
 4. Teks berasal dari hasil OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
 5. Jawab dalam bahasa Indonesia yang jelas dan ringkas.
 6. Kalau jawabannya berupa beberapa butir (misalnya daftar tugas), tulis sebagai daftar poin: satu butir per baris, diawali tanda "-".
+7. KONTEKS berasal dari dua dokumen: Pergub 24/2022 (aturan dasar) dan Pergub 22/2025 (peraturan perubahan). Setiap potongan memuat nama dokumen dan statusnya. Pasal yang berstatus DIHAPUS atau telah DIUBAH oleh Pergub 22/2025 tidak berlaku menurut versi lamanya: jawab dengan versi Pergub 22/2025, dan sebutkan bahwa pasal lamanya sudah dihapus atau diubah. Jangan menyajikan isi pasal yang DIHAPUS sebagai aturan yang berlaku.
+8. Kalau dua ketentuan tampak berbeda dan tidak ada yang dinyatakan dihapus atau diubah, sebutkan keduanya beserta dokumen dan pasalnya. Jangan memilih sendiri mana yang berlaku.
 
 SARAN LANJUTAN: kalau kamu menjawab dari KONTEKS, setelah jawaban selesai tulis satu baris "###SARAN",
 lalu tepat 3 pertanyaan lanjutan singkat (maksimal 10 kata) yang jawabannya ada di dokumen,
@@ -57,10 +57,11 @@ ATURAN:
 2. Kalau pertanyaan menyebut ayat, huruf, atau butir tertentu, jawab hanya bagian itu.
 3. Selain itu, buka dengan satu kalimat tentang inti pasal, lalu tulis SEMUA ayat/butir sesuai urutan nomor aslinya, tanpa ada yang dilewati atau digabung.
 4. Kalau butirnya definisi, tulis "1. Istilah: penjelasan satu kalimat". Kalau bukan definisi, tulis ringkasan satu kalimat per butir, dan pertahankan angka, nama lembaga, dan batas waktu persis seperti di teks.
-5. Kalau ada lebih dari satu pasal, pisahkan dengan judul "Pasal N" masing-masing.
+5. Kalau ada lebih dari satu pasal, pisahkan dengan judul "Pasal N" masing-masing. Kalau pasal yang sama ada di dua dokumen, tulis terpisah ("Pasal N menurut Pergub 24/2022" lalu "Pasal N menurut Pergub 22/2025") dan jelaskan statusnya.
 6. Teks berasal dari OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
 7. Jangan menulis "antara lain" dan jangan memotong daftar di tengah.
 8. Jawab dalam bahasa Indonesia.
+9. Pasal yang berstatus DIHAPUS atau DIUBAH oleh Pergub 22/2025: sebutkan statusnya. Jangan menyajikan isi pasal yang DIHAPUS sebagai aturan yang berlaku.
 
 SARAN LANJUTAN: kalau kamu menjawab dari KONTEKS, setelah jawaban selesai tulis satu baris "###SARAN",
 lalu tepat 3 pertanyaan lanjutan singkat (maksimal 10 kata) yang jawabannya ada di dokumen,
@@ -85,10 +86,8 @@ TIDAK_ADA = "Informasi tersebut tidak ditemukan di dokumen."
 
 @st.cache_resource
 def muat_sumber():
-    with open(CHUNKS_PATH, encoding="utf-8") as f:
-        chunks = json.load(f)
-    emb = np.load(EMB_PATH)
-    model = SentenceTransformer(EMB_MODEL)
+    model = SentenceTransformer(corpus.EMB_MODEL)
+    chunks, emb = corpus.muat_korpus(model)  # kedua dokumen; embedding dibuat otomatis kalau belum ada
     client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
     return chunks, emb, model, client
 
@@ -183,28 +182,29 @@ def stream_llm(prompt, wadah):
 
 
 def nomor_pasal(tanya):
-    """Ambil nomor pasal yang disebut di pertanyaan: 'pasal 5', 'pasal 5 dan 6', 'pasal 5-7'."""
-    m = re.search(r"pasal\s*((?:\d+(?:\s*(?:,|dan|&|-|sampai|hingga|s\.d\.)\s*)?)+)",
+    """Ambil nomor pasal di pertanyaan: 'pasal 5', 'pasal 12C', 'pasal 5 dan 6', 'pasal 5-7'. Hasil: ['5', '12C', ...]."""
+    m = re.search(r"pasal\s*((?:\d+[A-Za-z]?(?![A-Za-z])(?:\s*(?:,|dan|&|-|sampai|hingga|s\.d\.)\s*)?)+)",
                   tanya, flags=re.IGNORECASE)
     if not m:
         return []
     bagian = m.group(1)
     pola_rentang = r"(\d+)\s*(?:-|sampai|hingga|s\.d\.)\s*(\d+)"
-    angka = set()
+    nomor = set()
     for a, b in re.findall(pola_rentang, bagian):
-        angka.update(range(int(a), min(int(b), int(a) + 20) + 1))
-    angka.update(int(x) for x in re.findall(r"\d+", re.sub(pola_rentang, " ", bagian)))
-    return sorted(angka)
+        nomor.update(str(n) for n in range(int(a), min(int(b), int(a) + 20) + 1))
+    nomor.update(x.upper() for x in re.findall(r"\d+[A-Za-z]?", re.sub(pola_rentang, " ", bagian)))
+    return sorted(nomor, key=corpus.kunci_urut)
 
 
 def cari_pasal(nomor):
-    """Semua potongan dari pasal-pasal yang diminta, urut nomor pasal lalu halaman."""
+    """Semua potongan dari pasal yang diminta, di kedua dokumen. Urut: nomor pasal, dokumen, halaman."""
+    diminta = set(nomor)
     hasil = []
     for urutan, c in enumerate(chunks):
-        m = re.match(r"\s*pasal\s*(\d+)", str(c["pasal"]), flags=re.IGNORECASE)
-        if m and int(m.group(1)) in nomor:
-            hasil.append((int(m.group(1)), c["hal_mulai"], urutan, c))
-    hasil.sort(key=lambda x: x[:3])
+        pid = corpus.id_pasal(c["pasal"])
+        if pid in diminta:
+            hasil.append((corpus.kunci_urut(pid), c["dok_urutan"], c["hal_mulai"], urutan, c))
+    hasil.sort(key=lambda x: x[:4])
     return [(c, 1.0) for *_, c in hasil]
 
 
@@ -221,11 +221,12 @@ def siapkan(tanya, top_k, ambang):
         if hasil[0][1] < ambang:
             return None, hasil, TIDAK_ADA
     konteks = "\n\n".join(
-        f"[{c['pasal']}, halaman {c['hal_mulai']}-{c['hal_akhir']}]\n{c['teks']}"
+        f"[{c['dok_singkat']}, {c['pasal']}, halaman {c['hal_mulai']}-{c['hal_akhir']}"
+        + (f" | {corpus.catatan_status(c)}" if corpus.catatan_status(c) else "") + f"]\n{c['teks']}"
         for c, _ in hasil
     )
     templat = PROMPT_PASAL if pasal_utuh else PROMPT
-    prompt = templat.format(dokumen=hasil[0][0]["dokumen"], konteks=konteks, tanya=tanya)
+    prompt = templat.format(dokumen=corpus.NAMA_KORPUS, konteks=konteks, tanya=tanya)
     return prompt, hasil, None
 
 
@@ -248,7 +249,8 @@ def tampilkan_sumber(hasil):
         for c, sk in hasil:
             # skor 1.0 berarti pasal diambil langsung (bukan hasil pencarian makna): sembunyikan angkanya
             info = f" (kemiripan {sk:.3f})" if sk < 1.0 else ""
-            st.markdown(f"**{c['pasal']}**, halaman {c['hal_mulai']}-{c['hal_akhir']}{info}")
+            catatan = f" [{corpus.catatan_status(c)}]" if corpus.catatan_status(c) else ""
+            st.markdown(f"**{c['dok_singkat']} · {c['pasal']}**, halaman {c['hal_mulai']}-{c['hal_akhir']}{info}{catatan}")
             st.caption(c["teks"][:400] + ("..." if len(c["teks"]) > 400 else ""))
 
 

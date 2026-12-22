@@ -1,39 +1,23 @@
-import json
-import os
+"""Buat embedding semua dokumen lalu uji pencarian di terminal.
+
+Jalankan dari folder utama:  python scripts/build_index.py
+(app.py juga membuat embedding otomatis kalau belum ada, jadi skrip ini opsional.)
+"""
+import sys
+from pathlib import Path
+
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
-CHUNKS_PATH = "data/chunks_24_2022.json"
-EMB_PATH = "data/embeddings_e5small.npy"
-MODEL = "intfloat/multilingual-e5-small"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src import corpus  # noqa: E402
+
 TOP_K = 3
 
-with open(CHUNKS_PATH, encoding="utf-8") as f:
-    chunks = json.load(f)
-
-
-def teks_untuk_embedding(c):
-    # Label di depan supaya setiap chunk membawa konteksnya (pasal, bab).
-    # Awalan "passage: " wajib untuk model e5.
-    return f"passage: {c['dokumen']}, {c['bab']}, {c['pasal']}: {c['teks']}"
-
-
 print("Memuat model (pertama kali akan mengunduh sekitar 470 MB, mohon sabar)...")
-model = SentenceTransformer(MODEL)
-
-if os.path.exists(EMB_PATH) and np.load(EMB_PATH).shape[0] == len(chunks):
-    emb = np.load(EMB_PATH)
-    print(f"Embedding dimuat dari file: {emb.shape}")
-else:
-    print("Membuat embedding untuk semua chunk...")
-    emb = model.encode(
-        [teks_untuk_embedding(c) for c in chunks],
-        normalize_embeddings=True,
-        batch_size=8,
-        show_progress_bar=True,
-    )
-    np.save(EMB_PATH, emb)
-    print(f"Embedding disimpan: {emb.shape}")
+model = SentenceTransformer(corpus.EMB_MODEL)
+chunks, emb = corpus.muat_korpus(model)
+print(f"Korpus siap: {len(chunks)} potongan dari {len({c['dok_id'] for c in chunks})} dokumen, embedding {emb.shape}")
 
 print("\nSiap. Ketik pertanyaan, atau 'keluar' untuk berhenti.")
 while True:
@@ -47,5 +31,7 @@ while True:
     skor = emb @ q
     for rank, i in enumerate(np.argsort(-skor)[:TOP_K], start=1):
         c = chunks[i]
-        print(f"\n#{rank} | skor {skor[i]:.3f} | {c['pasal']} | hal {c['hal_mulai']}-{c['hal_akhir']}")
+        catatan = corpus.catatan_status(c)
+        print(f"\n#{rank} | skor {skor[i]:.3f} | {c['dok_singkat']} {c['pasal']} | hal {c['hal_mulai']}-{c['hal_akhir']}"
+              + (f" | {catatan}" if catatan else ""))
         print(c["teks"][:250] + "...")

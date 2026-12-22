@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 data/riwayat_chat.json
 data/umpan_balik.json
+data/embeddings_22_2025.npy
+data/*.sha1

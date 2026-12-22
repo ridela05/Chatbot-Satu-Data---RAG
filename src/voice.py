@@ -18,7 +18,7 @@ import streamlit as st
 SAMBUTAN = [
     "Selamat datang di Chatbot Satu Data Aceh.",
     "Silakan tanyakan apa saja tentang Peraturan Gubernur Aceh Nomor 24 Tahun 2022 "
-    "tentang Penyelenggaraan Satu Data.",
+    "tentang Penyelenggaraan Satu Data, beserta perubahannya.",
 ]
 
 # Kode ini dijalankan di halaman utama (bukan di dalam iframe) supaya bisa
