@@ -27,6 +27,16 @@ Saat ada pertanyaan
 
 Embedding dijalankan secara lokal di komputer. Hanya langkah penyusunan jawaban yang memanggil API Gemini.
 
+## Model yang dipakai
+
+| Kegunaan | Model | Dijalankan di |
+|---|---|---|
+| Embedding (pencarian potongan dokumen) | `intfloat/multilingual-e5-small` | Komputer lokal |
+| Menyusun jawaban (LLM) | `gemini-3.5-flash-lite` | Gemini API |
+| Mengubah pertanyaan suara menjadi teks | `gemini-3.5-flash-lite` | Gemini API |
+
+Model jawaban diatur lewat `LLM_MODEL` di `app.py`, dan model embedding lewat `EMB_MODEL` di `src/corpus.py`. Kalau model embedding diganti, hapus juga file `data/embeddings_*` supaya dibuat ulang.
+
 ## Struktur proyek
 
 ```
