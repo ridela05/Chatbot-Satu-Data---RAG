@@ -263,6 +263,9 @@ _CSS_SEMBUNYI = """
 .st-key-suara_bantu { position: absolute; height: 0; width: 0; overflow: hidden; margin: 0; padding: 0; }
 /* ikon tautan di samping judul (muncul saat kursor di atas judul) */
 [data-testid="stHeaderActionElements"] { display: none !important; }
+/* garis fokus di sekeliling isi halaman setelah "Skip to main content" */
+[data-testid="stMain"]:focus, [data-testid="stMain"] :focus:not(:focus-visible),
+section.main:focus { outline: none !important; }
 </style>
 """
 
