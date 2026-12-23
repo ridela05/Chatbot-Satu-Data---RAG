@@ -1,3 +1,4 @@
+# Chatbot RAG: cari potongan peraturan yang relevan, lalu Gemini menjawab berdasarkan potongan itu
 import json
 import os
 import re
@@ -12,6 +13,7 @@ from google import genai
 from google.genai import types
 from sentence_transformers import SentenceTransformer
 
+# Modul buatan sendiri: riwayat obrolan, pengolahan dokumen, tampilan, dan suara
 from src import chat_history, corpus, ui, voice
 
 # set_page_config harus jadi perintah Streamlit pertama
@@ -20,11 +22,14 @@ st.set_page_config(page_title="Chatbot Satu Data Aceh", page_icon="assets/favico
 ui.terapkan_tema()
 voice.pasang()
 
+# Baca GEMINI_API_KEY dari file .env
 load_dotenv()
 
+# Model embedding (untuk pencarian) dan model LLM (untuk menjawab)
 EMB_MODEL = "intfloat/multilingual-e5-small"
 LLM_MODEL = "gemini-3.5-flash-lite"
 
+# Prompt untuk pertanyaan umum: aturan menjawab + konteks + saran lanjutan
 PROMPT = """Kamu adalah asisten yang menjawab pertanyaan tentang {dokumen}.
 
 ATURAN:
@@ -48,6 +53,7 @@ PERTANYAAN: {tanya}
 
 JAWABAN:"""
 
+# Prompt khusus kalau pengguna menyebut nomor pasal: tampilkan isi pasal lengkap
 PROMPT_PASAL = """Kamu adalah asisten yang menjelaskan isi {dokumen}.
 
 Pengguna menanyakan isi pasal tertentu. KONTEKS di bawah adalah seluruh potongan pasal itu, berurutan.
@@ -74,6 +80,7 @@ PERTANYAAN: {tanya}
 
 JAWABAN:"""
 
+# Prompt untuk mengubah rekaman suara menjadi teks
 PROMPT_TRANSKRIPSI = """Transkripsikan rekaman suara ini apa adanya dalam bahasa Indonesia.
 Pembicara menanyakan sesuatu tentang peraturan Satu Data. Istilah yang mungkin muncul:
 Walidata, Walidata Pendukung, Pembina Data, Produsen Data, Satu Data, SKPA, Bappeda,
@@ -81,9 +88,11 @@ Diskominsa, metadata, interoperabilitas, kode referensi, data induk, data priori
 Keluarkan HANYA teks transkripsinya, tanpa tambahan apa pun.
 Kalau tidak ada ucapan yang jelas, keluarkan persis: KOSONG"""
 
+# Jawaban baku kalau informasi tidak ada (dipakai juga untuk menyembunyikan sumber dan saran)
 TIDAK_ADA = "Informasi tersebut tidak ditemukan di dokumen."
 
 
+# Muat model, potongan dokumen, embedding, dan klien Gemini. Di-cache supaya cukup sekali
 @st.cache_resource
 def muat_sumber():
     model = SentenceTransformer(corpus.EMB_MODEL)
@@ -105,8 +114,11 @@ chunks, emb, model, client = muat_sumber()
 PENGGANTI = {"14": "12C", "15": "12D", "16": "12E"}
 
 
+# Pencarian makna: ambil top_k potongan paling mirip, lewati aturan yang sudah tidak berlaku
 def cari(tanya, top_k):
+    # ubah pertanyaan jadi vektor (awalan 'query:' wajib untuk model E5)
     q = model.encode([f"query: {tanya}"], normalize_embeddings=True)[0]
+    # skor kemiripan dengan semua potongan
     skor = emb @ q
     hasil, ambil_pengganti = [], {}
     for i in np.argsort(-skor):
@@ -121,6 +133,7 @@ def cari(tanya, top_k):
         hasil.append((c, float(skor[i])))
         if len(hasil) == top_k:
             break
+    # tambahkan pasal pengganti dari Pergub 22/2025
     for pid, sk in ambil_pengganti.items():
         for c in chunks:
             sudah = any(c is h for h, _ in hasil)
@@ -130,6 +143,7 @@ def cari(tanya, top_k):
     return hasil
 
 
+# Panggil Gemini tanpa streaming; coba ulang (maks. 3x) kalau kena limit 429
 def panggil_llm(isi):
     """isi: teks prompt, atau daftar [teks, bagian audio]. Mengembalikan teks."""
     for percobaan in range(3):
@@ -150,6 +164,7 @@ def _stream_mentah(prompt, wadah):
     """Generator jawaban bertahap untuk st.write_stream.
     Bagian setelah ###SARAN tidak ditampilkan; pertanyaan lanjutannya disimpan di wadah["saran"]."""
     buf, sisa, ketemu, ada_keluaran = "", "", False, False
+    # streaming jawaban; buf = teks yang belum ditampilkan, sisa = bagian saran
     for percobaan in range(3):
         try:
             for potongan in client.models.generate_content_stream(model=LLM_MODEL, contents=prompt):
@@ -183,6 +198,7 @@ def _stream_mentah(prompt, wadah):
                 raise
     if buf and not ketemu:
         yield buf
+    # bersihkan baris saran, ambil maksimal 3
     saran = []
     for baris in sisa.splitlines():
         baris = baris.strip().lstrip("-\u2022*0123456789. ").strip()
@@ -203,6 +219,7 @@ def stream_llm(prompt, wadah):
             time.sleep(JEDA_KATA)
 
 
+# Deteksi nomor pasal di pertanyaan, termasuk daftar dan rentang (rentang dibatasi)
 def nomor_pasal(tanya):
     """Ambil nomor pasal di pertanyaan: 'pasal 5', 'pasal 12C', 'pasal 5 dan 6', 'pasal 5-7'. Hasil: ['5', '12C', ...]."""
     m = re.search(r"pasal\s*((?:\d+[A-Za-z]?(?![A-Za-z])(?:\s*(?:,|dan|&|-|sampai|hingga|s\.d\.)\s*)?)+)",
@@ -218,6 +235,7 @@ def nomor_pasal(tanya):
     return sorted(nomor, key=corpus.kunci_urut)
 
 
+# Ambil semua potongan milik pasal yang diminta (tanpa pencarian makna)
 def cari_pasal(nomor):
     """Semua potongan dari pasal yang diminta, di kedua dokumen. Urut: nomor pasal, dokumen, halaman."""
     diminta = set(nomor)
@@ -230,6 +248,7 @@ def cari_pasal(nomor):
     return [(c, 1.0) for *_, c in hasil]
 
 
+# Inti RAG: pilih cara mencari, lalu susun prompt atau beri jawaban langsung
 def siapkan(tanya, top_k, ambang):
     """Cari bagian dokumen yang relevan. Mengembalikan (prompt, hasil, jawaban_langsung)."""
     nomor = nomor_pasal(tanya)
@@ -245,8 +264,10 @@ def siapkan(tanya, top_k, ambang):
                                  "dan **tidak berlaku lagi**. Isi lamanya bisa dibaca di \"Sumber yang dibaca\".")
     else:
         hasil = cari(tanya, top_k)
+        # skor tertinggi di bawah ambang: tolak tanpa memanggil LLM
         if hasil[0][1] < ambang:
             return None, hasil, TIDAK_ADA
+    # gabungkan potongan jadi konteks, lengkap dengan label dokumen, pasal, dan halaman
     konteks = "\n\n".join(
         f"[{c['dok_singkat']}, {c['pasal']}, halaman {c['hal_mulai']}-{c['hal_akhir']}"
         + (f" | {corpus.catatan_status(c)}" if corpus.catatan_status(c) else "") + f"]\n{c['teks']}"
@@ -256,7 +277,7 @@ def siapkan(tanya, top_k, ambang):
     prompt = templat.format(dokumen=corpus.NAMA_KORPUS, konteks=konteks, tanya=tanya)
     return prompt, hasil, None
 
-
+# ---------- Suara diubah jadi teks oleh Gemini ----------
 def transkripsi(audio_bytes):
     """Ubah rekaman suara (WAV) jadi teks lewat Gemini. Kosong kalau tidak jelas."""
     bagian_audio = types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav")
@@ -265,12 +286,14 @@ def transkripsi(audio_bytes):
 
 
 # ---------- Tampilan ----------
+# State sesi: isi percakapan dan antrean pertanyaan
 if "riwayat" not in st.session_state:
     st.session_state.riwayat = []
 if "antri" not in st.session_state:
     st.session_state.antri = None  # pertanyaan yang menunggu diproses
 
 
+# Daftar potongan dokumen yang dipakai untuk menjawab
 def tampilkan_sumber(hasil):
     with st.expander("Sumber yang dibaca"):
         for c, sk in hasil:
@@ -284,6 +307,7 @@ def tampilkan_sumber(hasil):
                 st.caption(c["teks"][:400] + ("..." if len(c["teks"]) > 400 else ""))
 
 
+# Gelembung pesan pengguna
 def tampilkan_pesan_user(isi, dari_suara=False):
     with st.chat_message("user", avatar=ui.AVATAR_USER):
         ui.teks_user(isi)
@@ -291,6 +315,7 @@ def tampilkan_pesan_user(isi, dari_suara=False):
             st.caption("Ditranskripsi dari suara")
 
 
+# Simpan jempol suka/tidak suka ke riwayat dan data/umpan_balik.json
 def simpan_umpan_balik(i, nilai):
     """Dipanggil saat jempol ditekan. nilai: 1 = suka, 0 = tidak suka, None = dicabut."""
     pesan = st.session_state.riwayat[i]
@@ -314,18 +339,21 @@ def simpan_umpan_balik(i, nilai):
     berkas.write_text(json.dumps(catatan, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+# Tombol pertanyaan lanjutan di bawah jawaban
 def tampilkan_saran(i, saran):
     with st.container(key=f"saranlanjut_{i}", horizontal=True):
         for j, teks in enumerate(saran):
             if st.button(teks, key=f"sl_{i}_{j}"):
                 antrikan({"teks": teks, "audio": None})
 
+# Rapikan format ayat dan huruf agar mudah dibaca
 def rapikan(teks):
     """Ayat (1), (2) di paragraf sendiri; huruf a, b, c menjorok seperti di PDF."""
     teks = re.sub(r"(^|[.:;])\s*(\(\d{1,2}\))\s+", r"\1\n\n\2 ", teks)
     teks = re.sub(r"([:;](?:\s*(?:dan|atau))?)\s+([a-z]\d?\.)\s+", "\\1  \n\u2003\u2003\\2 ", teks)
     return teks.strip()
 
+# Isi gelembung bot: jawaban, sumber, ikon aksi, dan saran
 def isi_gelembung_bot(i, pesan, tampil_saran):
     isi, hasil = pesan["isi"], pesan.get("hasil")
     st.markdown(rapikan(isi))
@@ -337,6 +365,7 @@ def isi_gelembung_bot(i, pesan, tampil_saran):
         tampilkan_saran(i, pesan["saran"])
 
 
+# Kolom input teks + suara
 def kolom_input(kunci):
     """Kolom tanya dengan ikon mikrofon. Mengembalikan {"teks","audio"} atau None."""
     teks_bantu = "Ketik atau rekam suara..."
@@ -353,11 +382,13 @@ def kolom_input(kunci):
     return {"teks": (get("text") or "").strip(), "audio": audio.getvalue() if audio else None}
 
 
+# Simpan pertanyaan ke antrean, lalu muat ulang halaman
 def antrikan(item):
     st.session_state.antri = item
     st.rerun()
 
 
+# Alur utama: suara ke teks -> cari konteks -> jawab -> simpan riwayat
 def proses(item):
     """Ubah suara jadi teks (kalau perlu), tampilkan gelembung, lalu jawab."""
     st.session_state.antri = None
@@ -400,6 +431,7 @@ def proses(item):
 
 
 # ---------- Bilah atas ----------
+# Judul aplikasi, tombol riwayat, pengaturan, dan percakapan baru
 with st.container(key="topbar", horizontal=True, horizontal_alignment="distribute"):
     st.markdown(ui.merek_html(), unsafe_allow_html=True)
     with st.container(key="topbar_aksi", horizontal=True, horizontal_alignment="right", width="content"):
@@ -416,6 +448,7 @@ with st.container(key="topbar", horizontal=True, horizontal_alignment="distribut
             st.rerun()
 
 # ---------- Halaman awal ----------
+# Kalau belum ada obrolan: tampilkan hero dan contoh pertanyaan, lalu berhenti
 if not st.session_state.riwayat and st.session_state.antri is None:
     ui.hero()
     with st.container(key="tengah"):
@@ -430,6 +463,7 @@ if not st.session_state.riwayat and st.session_state.antri is None:
     st.stop()
 
 # ---------- Percakapan ----------
+# Tampilkan ulang riwayat, lalu proses pertanyaan yang mengantre
 with st.container(key="riwayat"):
     for i, pesan in enumerate(st.session_state.riwayat):
         if pesan["peran"] == "user":
@@ -441,6 +475,7 @@ with st.container(key="riwayat"):
     if st.session_state.antri is not None:
         proses(st.session_state.antri)
 
+# Kolom input di bawah percakapan
 item = kolom_input("input_bawah")
 if item:
     antrikan(item)
