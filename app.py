@@ -180,8 +180,7 @@ def _stream_mentah(prompt, wadah):
     # streaming jawaban; buf = teks yang belum ditampilkan, sisa = bagian saran
     for percobaan in range(3):
         try:
-            for potongan in client.models.generate_content_stream(model=LLM_MODEL, contents=prompt,
-                                                               config=types.GenerateContentConfig(temperature=0)):
+            for potongan in client.models.generate_content_stream(model=LLM_MODEL, contents=prompt):
                 t = potongan.text or ""
                 if not t:
                     continue
@@ -273,42 +272,48 @@ def bersihkan(teks):
     return re.sub(r"\ba[ \t]+tau\b", "atau", teks)
 
 
-# Pengaman: model kadang menukar urutan butir, jadi urutannya dicocokkan lagi dengan teks sumber
-def _kunci(butir):
-    """Bentuk ringkas satu butir untuk dibandingkan: tanpa tanda baca, spasi, dan "dan/atau" di ujung."""
+# Pengaman: model kadang menukar atau mengganti butir, jadi daftarnya diambil ulang dari teks sumber
+def _kata(butir):
+    """Butir tanpa tanda baca dan "dan/atau" di ujung, untuk dibandingkan."""
     butir = re.sub(r"[;.,]?\s*(?:dan/\s*atau|dan|atau)?\s*$", "", butir.strip().lower())
     return re.sub(r"\W", "", butir)
 
 
 def daftar_sumber(teks):
-    """Ambil semua daftar a, b, c yang ada di teks peraturan."""
-    pola = r"[:;]\s*(?:(?:dan/\s*atau|dan|atau)\s+)?([a-z])\.\s+((?:(?![;:]|\.(?:\s|$)).)+)"
-    semua = []
-    for huruf, isi in re.findall(pola, " ".join(teks.split())):
-        if huruf == "a":
-            semua.append([isi])
-        elif semua and ord(huruf) == ord("a") + len(semua[-1]):
-            semua[-1].append(isi)
-    return semua
+    """Ambil daftar a, b, c yang utuh dari teks peraturan, lengkap dengan tanda bacanya."""
+    teks = " ".join(teks.split())
+    pola = r"([a-z])\.\s*((?:(?![;:]|\.(?:\s|$)).)+(?:[;.](?:\s*(?:dan/\s*atau|dan|atau)(?=\s*[a-z]\.))?|:|$))"
+    semua, daftar, ujung = [], [], 0
+    for m in re.finditer(r"(?<![\w/])" + pola, teks):
+        huruf, isi = m.group(1), m.group(2).strip()
+        lanjut = daftar and ord(huruf) == ord("a") + len(daftar) and not teks[ujung:m.start()].strip()
+        if lanjut:
+            daftar.append(isi)
+        else:
+            semua.append(daftar)
+            daftar = [isi] if huruf == "a" else []
+        ujung = m.end()
+    semua.append(daftar)
+    # hanya daftar utuh: butir terakhir diakhiri titik, dan tidak ada yang bercabang (":")
+    return [d for d in semua if len(d) > 1 and d[-1].endswith(".") and not any(x.endswith(":") for x in d)]
 
 
-def urutkan_sesuai_sumber(jawaban, hasil):
-    """Kalau butir-butir di jawaban sama persis dengan satu daftar di sumber, pakai urutan sumbernya."""
-    sumber = [d for c, _ in (hasil or []) for d in daftar_sumber(c["teks"])]
+def samakan_dengan_sumber(jawaban, hasil):
+    """Kalau daftar di jawaban sebagian besar cocok dengan satu daftar di sumber, pakai teks sumbernya."""
+    sumber = [d for c, _ in (hasil or []) for d in daftar_sumber(bersihkan(c["teks"]))]
     baris = jawaban.split("\n")
-    pola = r"\s*[a-z]\.\s+(.*)"
+    pola = r"\s*(?:[-*\u2022]\s+)?[a-z]\.\s+(.*)"
     i = 0
     while i < len(baris):
         j = i
         while j < len(baris) and re.match(pola, baris[j]):
             j += 1
-        if j - i > 1:
-            butir = {_kunci(re.match(pola, b).group(1)): re.match(pola, b).group(1) for b in baris[i:j]}
-            for daftar in sumber:
-                kunci = [_kunci(x) for x in daftar]
-                if len(kunci) == j - i and set(kunci) == set(butir):
-                    baris[i:j] = [f"{chr(97 + n)}. {butir[k]}" for n, k in enumerate(kunci)]
-                    break
+        if j - i > 1 and sumber:
+            butir = {_kata(re.match(pola, b).group(1)) for b in baris[i:j]}
+            cocok = lambda d: len(butir & {_kata(x) for x in d})
+            terbaik = max(sumber, key=cocok)
+            if len(terbaik) == j - i and cocok(terbaik) >= max(2, 0.6 * len(terbaik)):
+                baris[i:j] = [f"{chr(97 + n)}. " + re.sub(r";(?=\w)", "; ", isi) for n, isi in enumerate(terbaik)]
         i = max(j, i + 1)
     return "\n".join(baris)
 
@@ -550,7 +555,7 @@ def proses(item):
             else:
                 jawaban = st.write_stream(stream_llm(prompt, wadah)).strip()
                 jawaban = jawaban or "Jawaban kosong. Coba ulangi pertanyaannya."
-                jawaban = urutkan_sesuai_sumber(jawaban, hasil)
+                jawaban = samakan_dengan_sumber(jawaban, hasil)
         except Exception as e:
             jawaban, hasil, wadah = f"Terjadi kesalahan: {e}", None, {"saran": []}
     st.session_state.riwayat.append(
