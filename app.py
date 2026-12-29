@@ -39,7 +39,7 @@ ATURAN:
 3. Sebutkan dasar jawaban selengkap mungkin: pasal, lalu ayat, huruf, atau angka yang tertulis di KONTEKS, beserta dokumennya, misalnya "(Pasal 1 angka 22 Pergub 24/2022)" atau "(Pasal 12C ayat (2) Pergub 22/2025)". Untuk definisi di Pasal 1, sebutkan angkanya. Kalau tidak ada ayat atau angkanya, cukup pasalnya. Jangan mengarang nomor.
 4. Teks berasal dari hasil OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
 5. Jawab dalam bahasa Indonesia yang jelas dan ringkas.
-6. Kalau jawabannya berupa beberapa butir (misalnya daftar tugas), tulis satu butir per baris diawali huruf "a.", "b.", "c." dan seterusnya, mengikuti huruf asli di KONTEKS kalau ada. Kalau di dalam huruf ada angka 1., 2., pertahankan angkanya. Jangan pakai tanda "-" atau bulatan. Tulis sitasinya di baris tersendiri setelah daftar.
+6. Kalau jawabannya berupa beberapa butir (misalnya daftar tugas), tulis satu butir per baris diawali huruf "a.", "b.", "c." dan seterusnya, mengikuti huruf asli di KONTEKS kalau ada. Kalau di dalam huruf ada angka 1., 2., pertahankan angkanya. Jangan pakai tanda "-" atau bulatan. Urutan dan huruf tiap butir WAJIB sama persis dengan KONTEKS (a, b, c, d, e), jangan diacak, dilompati, atau ditukar. Tulis sitasinya di baris tersendiri setelah daftar.
 7. KONTEKS berasal dari dua dokumen: Pergub 24/2022 (aturan dasar) dan Pergub 22/2025 (peraturan perubahan). Setiap potongan memuat nama dokumen dan statusnya. Pasal yang berstatus DIHAPUS atau telah DIUBAH oleh Pergub 22/2025 tidak berlaku menurut versi lamanya: jawab dengan versi Pergub 22/2025, dan sebutkan bahwa pasal lamanya sudah dihapus atau diubah. Jangan menyajikan isi pasal yang DIHAPUS sebagai aturan yang berlaku.
 8. Kalau jawaban mengenai hal yang sama berasal dari kedua dokumen dan tidak ada yang dinyatakan dihapus atau diubah, jelaskan berurutan dalam dua paragraf: paragraf pertama diawali "Berdasarkan Pergub 24/2022, ...", paragraf kedua diawali "Kemudian, Pergub 22/2025 menambahkan bahwa ...". Di tiap paragraf, sebutkan untuk tugas atau keperluan apa ketentuan itu berlaku sesuai KONTEKS (kalau pasalnya merujuk ke ayat lain, sebutkan isi ayat yang dirujuk), lalu sitasinya. Jangan memilih sendiri mana yang berlaku, dan jangan menyebut salah satunya sebagai aturan lama.
 9. SELALU awali jawaban dengan kalimat pembuka yang sesuai pertanyaan, misalnya "Berdasarkan dokumen, Standar Data meliputi:" atau "Berdasarkan dokumen, metadata adalah ...". Jangan langsung memulai dengan daftar. Pengecualian hanya untuk jawaban di aturan 2.
@@ -180,7 +180,8 @@ def _stream_mentah(prompt, wadah):
     # streaming jawaban; buf = teks yang belum ditampilkan, sisa = bagian saran
     for percobaan in range(3):
         try:
-            for potongan in client.models.generate_content_stream(model=LLM_MODEL, contents=prompt):
+            for potongan in client.models.generate_content_stream(model=LLM_MODEL, contents=prompt,
+                                                               config=types.GenerateContentConfig(temperature=0)):
                 t = potongan.text or ""
                 if not t:
                     continue
@@ -265,6 +266,13 @@ def cari_pasal(nomor):
     return [(c, 1.0) for *_, c in hasil]
 
 
+# Buang sisa teks halaman dari PDF (kaki halaman, kata sambung "(3) Walidata . . /9") sebelum dibaca model
+def bersihkan(teks):
+    teks = re.sub(r"(?m)^.*(?:PND\S*AZIZ|SUBBAG PA).*$", "", teks)
+    teks = re.sub(r"(?:(?:\(\d+\)|\b[a-z]\.)[ \t]*)?\b(?:Pasal[ \t]*\w+|[A-Za-z-]+)[ \t]*(?:\.[ \t]*){2,}/[ \t]*\d+", "", teks)
+    return re.sub(r"\ba[ \t]+tau\b", "atau", teks)
+
+
 # Inti RAG: pilih cara mencari, lalu susun prompt atau beri jawaban langsung
 def siapkan(tanya, top_k, ambang):
     """Cari bagian dokumen yang relevan. Mengembalikan (prompt, hasil, jawaban_langsung)."""
@@ -287,7 +295,7 @@ def siapkan(tanya, top_k, ambang):
     # gabungkan potongan jadi konteks, lengkap dengan label dokumen, pasal, dan halaman
     konteks = "\n\n".join(
         f"[{c['dok_singkat']}, {c['pasal']}, halaman {c['hal_mulai']}-{c['hal_akhir']}"
-        + (f" | {corpus.catatan_status(c)}" if corpus.catatan_status(c) else "") + f"]\n{c['teks']}"
+        + (f" | {corpus.catatan_status(c)}" if corpus.catatan_status(c) else "") + f"]\n{bersihkan(c['teks'])}"
         for c, _ in hasil
     )
     templat = PROMPT_PASAL if pasal_utuh else PROMPT
