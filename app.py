@@ -273,6 +273,46 @@ def bersihkan(teks):
     return re.sub(r"\ba[ \t]+tau\b", "atau", teks)
 
 
+# Pengaman: model kadang menukar urutan butir, jadi urutannya dicocokkan lagi dengan teks sumber
+def _kunci(butir):
+    """Bentuk ringkas satu butir untuk dibandingkan: tanpa tanda baca, spasi, dan "dan/atau" di ujung."""
+    butir = re.sub(r"[;.,]?\s*(?:dan/\s*atau|dan|atau)?\s*$", "", butir.strip().lower())
+    return re.sub(r"\W", "", butir)
+
+
+def daftar_sumber(teks):
+    """Ambil semua daftar a, b, c yang ada di teks peraturan."""
+    pola = r"[:;]\s*(?:(?:dan/\s*atau|dan|atau)\s+)?([a-z])\.\s+((?:(?![;:]|\.(?:\s|$)).)+)"
+    semua = []
+    for huruf, isi in re.findall(pola, " ".join(teks.split())):
+        if huruf == "a":
+            semua.append([isi])
+        elif semua and ord(huruf) == ord("a") + len(semua[-1]):
+            semua[-1].append(isi)
+    return semua
+
+
+def urutkan_sesuai_sumber(jawaban, hasil):
+    """Kalau butir-butir di jawaban sama persis dengan satu daftar di sumber, pakai urutan sumbernya."""
+    sumber = [d for c, _ in (hasil or []) for d in daftar_sumber(c["teks"])]
+    baris = jawaban.split("\n")
+    pola = r"\s*[a-z]\.\s+(.*)"
+    i = 0
+    while i < len(baris):
+        j = i
+        while j < len(baris) and re.match(pola, baris[j]):
+            j += 1
+        if j - i > 1:
+            butir = {_kunci(re.match(pola, b).group(1)): re.match(pola, b).group(1) for b in baris[i:j]}
+            for daftar in sumber:
+                kunci = [_kunci(x) for x in daftar]
+                if len(kunci) == j - i and set(kunci) == set(butir):
+                    baris[i:j] = [f"{chr(97 + n)}. {butir[k]}" for n, k in enumerate(kunci)]
+                    break
+        i = max(j, i + 1)
+    return "\n".join(baris)
+
+
 # Inti RAG: pilih cara mencari, lalu susun prompt atau beri jawaban langsung
 def siapkan(tanya, top_k, ambang):
     """Cari bagian dokumen yang relevan. Mengembalikan (prompt, hasil, jawaban_langsung)."""
@@ -510,6 +550,7 @@ def proses(item):
             else:
                 jawaban = st.write_stream(stream_llm(prompt, wadah)).strip()
                 jawaban = jawaban or "Jawaban kosong. Coba ulangi pertanyaannya."
+                jawaban = urutkan_sesuai_sumber(jawaban, hasil)
         except Exception as e:
             jawaban, hasil, wadah = f"Terjadi kesalahan: {e}", None, {"saran": []}
     st.session_state.riwayat.append(
