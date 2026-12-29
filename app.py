@@ -38,9 +38,11 @@ ATURAN:
 3. Sebutkan dasar jawaban selengkap mungkin: pasal, lalu ayat, huruf, atau angka yang tertulis di KONTEKS, beserta dokumennya, misalnya "(Pasal 1 angka 22 Pergub 24/2022)" atau "(Pasal 12C ayat (2) Pergub 22/2025)". Untuk definisi di Pasal 1, sebutkan angkanya. Kalau tidak ada ayat atau angkanya, cukup pasalnya. Jangan mengarang nomor.
 4. Teks berasal dari hasil OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
 5. Jawab dalam bahasa Indonesia yang jelas dan ringkas.
-6. Kalau jawabannya berupa beberapa butir (misalnya daftar tugas), tulis satu butir per baris diawali huruf "a.", "b.", "c." dan seterusnya, mengikuti huruf asli di KONTEKS kalau ada. Jangan pakai tanda "-" atau bulatan. Tulis sitasinya di baris tersendiri setelah daftar.
+6. Kalau jawabannya berupa beberapa butir (misalnya daftar tugas), tulis satu butir per baris diawali huruf "a.", "b.", "c." dan seterusnya, mengikuti huruf asli di KONTEKS kalau ada. Kalau di dalam huruf ada angka 1., 2., pertahankan angkanya. Jangan pakai tanda "-" atau bulatan. Tulis sitasinya di baris tersendiri setelah daftar.
 7. KONTEKS berasal dari dua dokumen: Pergub 24/2022 (aturan dasar) dan Pergub 22/2025 (peraturan perubahan). Setiap potongan memuat nama dokumen dan statusnya. Pasal yang berstatus DIHAPUS atau telah DIUBAH oleh Pergub 22/2025 tidak berlaku menurut versi lamanya: jawab dengan versi Pergub 22/2025, dan sebutkan bahwa pasal lamanya sudah dihapus atau diubah. Jangan menyajikan isi pasal yang DIHAPUS sebagai aturan yang berlaku.
 8. Kalau dua ketentuan tampak berbeda dan tidak ada yang dinyatakan dihapus atau diubah, sebutkan keduanya beserta dokumen dan pasalnya. Jangan memilih sendiri mana yang berlaku, dan jangan menyebut salah satunya sebagai aturan yang berlaku atau aturan lama.
+9. SELALU awali jawaban dengan kalimat pembuka yang sesuai pertanyaan, misalnya "Berdasarkan dokumen, Standar Data meliputi:" atau "Berdasarkan dokumen, metadata adalah ...". Jangan langsung memulai dengan daftar. Pengecualian hanya untuk jawaban di aturan 2.
+10. Ikuti format peraturan: kalau jawaban berasal dari ayat, tulis penanda ayatnya, misalnya "(2)", sesuai KONTEKS, dan pakai penanda huruf atau angka yang sama dengan aslinya. Tiap ayat dan butir di baris tersendiri.
 
 SARAN LANJUTAN: kalau kamu menjawab dari KONTEKS, setelah jawaban selesai tulis satu baris "###SARAN",
 lalu tepat 3 pertanyaan lanjutan singkat (maksimal 10 kata) yang jawabannya ada di dokumen,
@@ -60,8 +62,8 @@ Pengguna menanyakan isi pasal tertentu. KONTEKS di bawah adalah seluruh potongan
 
 ATURAN:
 1. Jawab HANYA berdasarkan KONTEKS. Jangan memakai pengetahuan lain.
-2. Kalau pertanyaan menyebut ayat, huruf, atau butir tertentu, jawab hanya bagian itu.
-3. Selain itu, buka dengan satu kalimat yang mengulang pertanyaan, misalnya "Pasal 2 Pergub 24/2022 menjelaskan tentang ...". Setelah itu tulis isi pasalnya lengkap sesuai urutan asli, tanpa ada yang dilewati atau digabung.
+2. SELALU buka dengan satu kalimat pembuka yang sesuai pertanyaan, misalnya "Berdasarkan dokumen, Pasal 2 Pergub 24/2022 menjelaskan tentang ...".
+3. Kalau pertanyaan menyebut ayat, huruf, atau butir tertentu, jawab hanya bagian itu. Selain itu, tulis isi pasalnya lengkap sesuai urutan asli, tanpa ada yang dilewati atau digabung.
 4. Ikuti bentuk asli teks di KONTEKS: kalau pasalnya hanya paragraf, tulis sebagai paragraf tanpa nomor. Kalau punya ayat (1), (2) atau huruf a, b, pakai penanda yang sama persis, jangan diganti angka 1., 2. atau tanda "-". Salin kalimatnya, jangan diringkas, hanya salah ketik OCR yang boleh diperbaiki.
 5. Kalau ada lebih dari satu pasal, pisahkan dengan judul "Pasal N" masing-masing. Kalau pasal yang sama ada di dua dokumen, tulis terpisah ("Pasal N menurut Pergub 24/2022" lalu "Pasal N menurut Pergub 22/2025") dan jelaskan statusnya.
 6. Teks berasal dari OCR dan bisa mengandung salah ketik kecil. Pahami maksudnya.
@@ -368,6 +370,14 @@ def hurufkan(teks):
         bulat = re.match(r"\s*[-*\u2022]\s+(.*)", baris)
         isi = bulat.group(1) if bulat else baris.strip()
         huruf = re.match(r"([a-z]{1,2}\d?\.)\s+(.*)", isi)
+        angka = None if bulat else re.match(r"(\d{1,2})([.)])\s+(.*)", isi)
+        if angka:
+            # angka asli dipertahankan; di-escape supaya markdown tidak menomori ulang
+            if hasil and hasil[-1].strip() and not hasil[-1].endswith("  "):
+                hasil.append("")
+            menjorok = "\u2003" * (4 if dalam_daftar else 2)
+            hasil.append(f"{menjorok}{angka[1]}\\{angka[2]} {angka[3].rstrip()}  ")
+            continue
         if bulat or huruf:
             if huruf:
                 tanda, isi = huruf.group(1), huruf.group(2)
@@ -395,7 +405,8 @@ def rapikan(teks):
     """Ayat (1), (2) di paragraf sendiri; huruf a, b, c menjorok seperti di PDF."""
     teks = re.sub(r"(^|[.:;])\s*(\(\d{1,2}\))\s+", r"\1\n\n\2 ", teks)
     teks = re.sub(r"([:;](?:\s*(?:dan|atau))?)\s+([a-z]\d?\.)\s+", "\\1  \n\u2003\u2003\\2 ", teks)
-    return hurufkan(teks).strip()
+    # strip() biasa ikut membuang spasi lebar (\u2003) di baris pertama, jadi butir "a." tidak sejajar
+    return hurufkan(teks).strip(" \n")
 
 # Isi gelembung bot: jawaban, sumber, ikon aksi, dan saran
 def isi_gelembung_bot(i, pesan, tampil_saran):
