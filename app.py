@@ -1,4 +1,5 @@
 # Chatbot RAG: cari potongan peraturan yang relevan, lalu Gemini menjawab berdasarkan potongan itu
+import html
 import json
 import os
 import re
@@ -318,7 +319,7 @@ def tampilkan_sumber(hasil):
             catatan = f" [{corpus.catatan_status(c)}]" if corpus.catatan_status(c) else ""
             st.markdown(f"**{c.get('dok_singkat', 'Pergub 24/2022')} · {c['pasal']}**, halaman {c['hal_mulai']}-{c['hal_akhir']}{info}{catatan}")
             if c.get("diubah_oleh") == "dihapus":
-                st.caption(rapikan(c["teks"]))  # pasal terhapus: tampilkan isi lamanya lengkap
+                st.caption(gantung(rapikan(c["teks"])), unsafe_allow_html=True)  # pasal terhapus: tampilkan isi lamanya lengkap
             else:
                 st.caption(c["teks"][:400] + ("..." if len(c["teks"]) > 400 else ""))
 
@@ -408,10 +409,34 @@ def rapikan(teks):
     # strip() biasa ikut membuang spasi lebar (\u2003) di baris pertama, jadi butir "a." tidak sejajar
     return hurufkan(teks).strip(" \n")
 
+# Ubah butir a, b, c (dan 1, 2) jadi HTML supaya baris lanjutannya lurus dengan awal teks
+def gantung(teks):
+    """Hasil rapikan() -> inden gantung. Tampilkan dengan unsafe_allow_html=True."""
+    hasil, dalam_daftar = [], False
+    for baris in teks.split("\n"):
+        m = re.match(r"(\u2003*)([a-z]{1,2}\d?\.|\d{1,2}\\[.)])\s+(.*)", baris)
+        if m:
+            jarak = 4 if len(m[1]) >= 4 else 2  # angka di bawah huruf lebih menjorok
+            tanda = m[2].replace("\\", "")
+            isi = html.escape(m[3].rstrip(), quote=False)
+            isi = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", isi)
+            if not dalam_daftar:
+                hasil.append("")
+            hasil.append(f'<div style="display:flex; margin-left:{jarak}em; margin-bottom:0.25em">'
+                         f'<span style="flex:0 0 1.8em">{tanda}</span><span style="flex:1">{isi}</span></div>')
+            dalam_daftar = True
+        else:
+            if dalam_daftar:
+                hasil.append("")
+            dalam_daftar = False
+            hasil.append(baris.replace("<", "&lt;"))  # teks lain tidak boleh jadi tag HTML
+    return "\n".join(hasil)
+
+
 # Isi gelembung bot: jawaban, sumber, ikon aksi, dan saran
 def isi_gelembung_bot(i, pesan, tampil_saran):
     isi, hasil = pesan["isi"], pesan.get("hasil")
-    st.markdown(rapikan(isi))
+    st.markdown(gantung(rapikan(isi)), unsafe_allow_html=True)
     if hasil and TIDAK_ADA not in isi:
         tampilkan_sumber(hasil)
     if pesan.get("bisa_suara"):
