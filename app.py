@@ -370,6 +370,8 @@ def hurufkan(teks):
     for baris in teks.split("\n"):
         bulat = re.match(r"\s*[-*\u2022]\s+(.*)", baris)
         isi = bulat.group(1) if bulat else baris.strip()
+        # model kadang menulis "b. huruf b. definisi": sisakan satu penanda saja
+        isi = re.sub(r"^(?:[a-z]\.\s+)?huruf\s+(?=[a-z]\.\s)", "", isi)
         huruf = re.match(r"([a-z]{1,2}\d?\.)\s+(.*)", isi)
         angka = None if bulat else re.match(r"(\d{1,2})([.)])\s+(.*)", isi)
         if angka:
