@@ -41,7 +41,7 @@ ATURAN:
 5. Jawab dalam bahasa Indonesia yang jelas dan ringkas.
 6. Kalau jawabannya berupa beberapa butir (misalnya daftar tugas), tulis satu butir per baris diawali huruf "a.", "b.", "c." dan seterusnya, mengikuti huruf asli di KONTEKS kalau ada. Kalau di dalam huruf ada angka 1., 2., pertahankan angkanya. Jangan pakai tanda "-" atau bulatan. Urutan dan huruf tiap butir WAJIB sama persis dengan KONTEKS (a, b, c, d, e), jangan diacak, dilompati, atau ditukar. Tulis sitasinya di baris tersendiri setelah daftar.
 7. KONTEKS berasal dari dua dokumen: Pergub 24/2022 (aturan dasar) dan Pergub 22/2025 (peraturan perubahan). Setiap potongan memuat nama dokumen dan statusnya. Pasal yang berstatus DIHAPUS atau telah DIUBAH oleh Pergub 22/2025 tidak berlaku menurut versi lamanya: jawab dengan versi Pergub 22/2025, dan sebutkan bahwa pasal lamanya sudah dihapus atau diubah. Jangan menyajikan isi pasal yang DIHAPUS sebagai aturan yang berlaku.
-8. Kalau jawaban mengenai hal yang sama berasal dari kedua dokumen dan tidak ada yang dinyatakan dihapus atau diubah, jelaskan berurutan dalam dua paragraf: paragraf pertama diawali "Berdasarkan Pergub 24/2022, ...", paragraf kedua diawali "Kemudian, Pergub 22/2025 menambahkan bahwa ...". Di tiap paragraf, sebutkan untuk tugas atau keperluan apa ketentuan itu berlaku sesuai KONTEKS (kalau pasalnya merujuk ke ayat lain, sebutkan isi ayat yang dirujuk), lalu sitasinya. Jangan memilih sendiri mana yang berlaku, dan jangan menyebut salah satunya sebagai aturan lama.
+8. Kalau jawaban mengenai hal yang sama berasal dari kedua dokumen dan tidak ada yang dinyatakan dihapus atau diubah, jelaskan berurutan dalam dua paragraf: paragraf pertama diawali "Berdasarkan Pergub 24/2022, ...", paragraf kedua diawali "Kemudian, Pergub 22/2025 menambahkan bahwa ...". Di tiap paragraf, sebutkan untuk tugas atau keperluan apa ketentuan itu berlaku sesuai KONTEKS (kalau pasalnya merujuk ke ayat lain, sebutkan isi ayat yang dirujuk), lalu sitasinya. Jangan memilih sendiri mana yang berlaku, dan jangan menyebut salah satunya sebagai aturan lama. Paragraf pertama sekaligus menjadi kalimat pembuka (menggantikan aturan 9): jangan menulis kalimat lain sebelumnya.
 9. SELALU awali jawaban dengan kalimat pembuka yang sesuai pertanyaan, misalnya "Berdasarkan dokumen, Standar Data meliputi:" atau "Berdasarkan dokumen, metadata adalah ...". Jangan langsung memulai dengan daftar. Pengecualian hanya untuk jawaban di aturan 2.
 10. Ikuti format peraturan: kalau jawaban berasal dari ayat, tulis penanda ayatnya, misalnya "(2)", sesuai KONTEKS, dan pakai penanda huruf atau angka yang sama dengan aslinya. Tiap ayat dan butir di baris tersendiri.
 
@@ -269,6 +269,10 @@ def cari_pasal(nomor):
 def bersihkan(teks):
     teks = re.sub(r"(?m)^.*(?:PND\S*AZIZ|SUBBAG PA).*$", "", teks)
     teks = re.sub(r"(?:(?:\(\d+\)|\b[a-z]\.)[ \t]*)?\b(?:Pasal[ \t]*\w+|[A-Za-z-]+)[ \t]*(?:\.[ \t]*){2,}/[ \t]*\d+", "", teks)
+    teks = re.sub(r"(?<=[;.])\s*4G(?=\s|$)", "", teks)  # paraf kaki halaman Pasal 4
+    # di kedua Pergub, "dan/" selalu diikuti "atau"; kata lain berarti salah tulis model
+    teks = re.sub(r"\bdan/(?!\s*a[ \t]*tau\b)\s*[A-Za-z]+", "dan/atau", teks)
+    teks = re.sub(r"\bdan/\s+(?=a[ \t]*tau\b)", "dan/", teks)
     return re.sub(r"\ba[ \t]+tau\b", "atau", teks)
 
 
@@ -555,7 +559,7 @@ def proses(item):
             else:
                 jawaban = st.write_stream(stream_llm(prompt, wadah)).strip()
                 jawaban = jawaban or "Jawaban kosong. Coba ulangi pertanyaannya."
-                jawaban = samakan_dengan_sumber(jawaban, hasil)
+                jawaban = samakan_dengan_sumber(bersihkan(jawaban), hasil)
         except Exception as e:
             jawaban, hasil, wadah = f"Terjadi kesalahan: {e}", None, {"saran": []}
     st.session_state.riwayat.append(
