@@ -21,11 +21,12 @@ Persiapan (dilakukan sekali)
       -> embedding (multilingual-e5-small) -> disimpan sebagai file .npy (satu per dokumen)
 
 Saat ada pertanyaan
-  Pertanyaan -> embedding -> cari chunk paling mirip (cosine similarity, top-k)
+  Pertanyaan -> embedding + pencarian kata kunci (BM25)
+              -> gabungkan peringkat (RRF) -> pilih chunk hybrid top-k
             -> susun prompt dengan konteks -> Gemini -> jawaban + pasal sumber
 ```
 
-Embedding dijalankan secara lokal di komputer. Hanya langkah penyusunan jawaban yang memanggil API Gemini.
+Pencarian embedding dan kata kunci dijalankan secara lokal di komputer. Ambang penolakan tetap diperiksa memakai skor kemiripan embedding; skor gabungan hybrid digunakan untuk mengurutkan potongan. Hanya langkah penyusunan jawaban yang memanggil API Gemini.
 
 ## Model yang dipakai
 
@@ -200,6 +201,7 @@ Jika file chunk diubah saat aplikasi sedang berjalan, pilih **Clear cache** di m
 
 - **Kualitas teks sumber.** PDF punya lapisan teks hasil OCR yang mengandung salah baca. Kesalahan yang ditemukan dikoreksi lewat daftar `KOREKSI` di kedua skrip pemecah, dan mungkin masih ada yang belum terdeteksi.
 - **Skor kemiripan bukan tingkat akurasi.** Skor model embedding menumpuk di rentang sempit (sekitar 0.70 sampai 0.90), jadi hanya berguna untuk mengurutkan. Keputusan "tidak ditemukan" diambil Gemini berdasarkan aturan di prompt, dengan ambang skor sebagai penyaring kasar.
+- **Pencarian hybrid.** Peringkat embedding dan BM25 digabungkan dengan Reciprocal Rank Fusion. Pencarian kata kunci menormalkan beberapa imbuhan umum bahasa Indonesia, tetapi belum memakai stemmer bahasa Indonesia lengkap; variasi kata tetap perlu diuji.
 - **Pasal yang berubah.** Pasal Pergub 24/2022 yang diubah atau dihapus oleh Pergub 22/2025 ditandai, dan Gemini diminta memakai versi terbaru. Ini bergantung pada kepatuhan model terhadap prompt, jadi jawaban tetap perlu diperiksa.
 - **Lampiran berupa gambar.** Bagan di lampiran Pergub 22/2025 ditulis ulang secara manual menjadi teks.
 - **Kuota API.** Panggilan ke Gemini dibatasi per menit dan per hari. Jika kuota habis, aplikasi menampilkan pesan kesalahan.
@@ -207,8 +209,8 @@ Jika file chunk diubah saat aplikasi sedang berjalan, pilih **Clear cache** di m
 
 ## Rencana pengembangan
 
-- Evaluasi dengan 30 sampai 50 pertanyaan uji berlabel sumber, termasuk pertanyaan yang jawabannya tidak ada, untuk mengukur ketepatan jawaban, ketepatan sumber, dan penolakan yang tepat.
-- Pemecahan Pasal 1 per butir definisi dan pencarian hybrid (kata kunci dan vektor).
+- Perluas evaluasi awal 42 pertanyaan dengan parafrasa dan variasi pertanyaan agar ketepatan retrieval dan penolakan dapat diuji lebih menyeluruh.
+- Pemecahan Pasal 1 per butir definisi.
 
 ## Sumber dokumen
 

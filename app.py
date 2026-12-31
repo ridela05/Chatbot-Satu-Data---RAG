@@ -15,7 +15,7 @@ from google.genai import types
 from sentence_transformers import SentenceTransformer
 
 # Modul buatan sendiri: riwayat obrolan, pengolahan dokumen, tampilan, dan suara
-from src import chat_history, corpus, ui, voice
+from src import chat_history, corpus, retrieval, ui, voice
 
 # set_page_config harus jadi perintah Streamlit pertama
 st.set_page_config(page_title="Chatbot Satu Data Aceh", page_icon="assets/favicon.png",
@@ -121,39 +121,66 @@ PENGGANTI = {"14": "12C", "15": "12D", "16": "12E"}
 POLA_DEFINISI = r"\b(apa itu|yang dimaksud|pengertian|definisi|itu apa)\b"
 
 
-# Pencarian makna: ambil top_k potongan paling mirip, lewati aturan yang sudah tidak berlaku
+# Pencarian hybrid: gabungkan kemiripan embedding dan pencarian kata kunci
 def cari(tanya, top_k):
     # ubah pertanyaan jadi vektor (awalan 'query:' wajib untuk model E5)
     q = model.encode([f"query: {tanya}"], normalize_embeddings=True)[0]
-    # skor kemiripan dengan semua potongan
     skor = emb @ q
-    hasil, ambil_pengganti = [], {}
-    for i in np.argsort(-skor):
+    urut_dense = np.argsort(-skor)
+    aktif = []
+    for i, c in enumerate(chunks):
+        if c.get("diubah_oleh") == "dihapus" or c.get("status") == "dihapus":
+            continue
+        if c.get("diubah_oleh") == "diubah":
+            continue
+        aktif.append(i)
+
+    # Pertahankan pasal pengganti yang terkait dengan pasal terhapus dan relevan secara semantik.
+    ambil_pengganti = set()
+    jumlah_aktif = 0
+    for i in urut_dense:
         c = chunks[i]
         pid = corpus.id_pasal(c["pasal"])
         if c.get("diubah_oleh") == "dihapus" or c.get("status") == "dihapus":
-            if pid in PENGGANTI:  # jangan pakai pasal terhapus, ambil penggantinya
-                ambil_pengganti.setdefault(PENGGANTI[pid], float(skor[i]))
+            if pid in PENGGANTI:
+                ambil_pengganti.add(PENGGANTI[pid])
             continue
-        if c.get("diubah_oleh") == "diubah":  # versi lama yang sudah diubah
+        if c.get("diubah_oleh") == "diubah":
             continue
-        hasil.append((c, float(skor[i])))
-        if len(hasil) == top_k:
+        jumlah_aktif += 1
+        if jumlah_aktif == top_k:
             break
-    # tambahkan pasal pengganti dari Pergub 22/2025
-    for pid, sk in ambil_pengganti.items():
-        for c in chunks:
-            sudah = any(c is h for h, _ in hasil)
-            if c["dok_id"] == "22_2025" and corpus.id_pasal(c["pasal"]) == pid and not sudah:
-                hasil.append((c, sk))
-    # pertanyaan definisi: tambahkan potongan Pasal 1 Pergub 24/2022 yang belum terambil
+
+    urut_hybrid = retrieval.hybrid_rank(
+        tanya, [chunks[i] for i in aktif], [float(skor[i]) for i in aktif]
+    )
+    urut_indeks = [aktif[i] for i in urut_hybrid]
+    dipilih = set(urut_indeks[:top_k])
+    if aktif and top_k > 0:
+        # Pertahankan kandidat terbaik secara semantik untuk pemeriksaan ambang penolakan.
+        terbaik_dense = max(aktif, key=lambda i: float(skor[i]))
+        if terbaik_dense not in dipilih:
+            if len(dipilih) >= top_k:
+                dipilih.discard(urut_indeks[top_k - 1])
+            dipilih.add(terbaik_dense)
+
+    # Tambahkan pasal pengganti dari Pergub 22/2025 yang terdeteksi.
+    for pid in ambil_pengganti:
+        for i, c in enumerate(chunks):
+            if c["dok_id"] == "22_2025" and corpus.id_pasal(c["pasal"]) == pid:
+                dipilih.add(i)
+
+    # Pertanyaan definisi selalu membaca Pasal 1 Pergub 24/2022.
     if re.search(POLA_DEFINISI, tanya, flags=re.IGNORECASE):
         for i, c in enumerate(chunks):
-            sudah = any(c is h for h, _ in hasil)
-            if c["dok_id"] == "24_2022" and corpus.id_pasal(c["pasal"]) == "1" and not sudah:
-                hasil.append((c, float(skor[i])))
-    hasil.sort(key=lambda x: -x[1])
-    return hasil
+            if c["dok_id"] == "24_2022" and corpus.id_pasal(c["pasal"]) == "1":
+                dipilih.add(i)
+
+    posisi = {i: urutan for urutan, i in enumerate(urut_indeks)}
+    return [
+        (chunks[i], float(skor[i]))
+        for i in sorted(dipilih, key=lambda index: posisi.get(index, len(posisi)))
+    ]
 
 
 # Panggil Gemini tanpa streaming; coba ulang (maks. 3x) kalau kena limit 429
@@ -338,8 +365,8 @@ def siapkan(tanya, top_k, ambang):
                                  "dan **tidak berlaku lagi**. Isi lamanya bisa dibaca di \"Sumber yang dibaca\".")
     else:
         hasil = cari(tanya, top_k)
-        # skor tertinggi di bawah ambang: tolak tanpa memanggil LLM
-        if hasil[0][1] < ambang:
+        # Ambang tetap memakai kemiripan embedding, bukan skor gabungan hybrid.
+        if not hasil or max(sk for _, sk in hasil) < ambang:
             return None, hasil, TIDAK_ADA
     # gabungkan potongan jadi konteks, lengkap dengan label dokumen, pasal, dan halaman
     konteks = "\n\n".join(
